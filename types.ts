@@ -3,6 +3,8 @@ export interface SystemColors {
   window: string;
   text: string;
   surface: string;
+  surfaceContainer: string;
+  surfaceRaised: string;
   surfaceText: string;
   field: string;
   fieldText: string;
@@ -12,6 +14,15 @@ export interface SystemColors {
   selection: string;
   selectionText: string;
   disabledText: string;
+}
+
+export interface ControlMetrics {
+  buttonHeight: number;
+  buttonPaddingX: number;
+  buttonPaddingY: number;
+  fieldHeight: number;
+  fieldPaddingX: number;
+  fieldPaddingY: number;
 }
 
 export interface SystemTheme {
@@ -24,6 +35,7 @@ export interface SystemTheme {
   fontSize: number;
   fontWeight: number;
   colors: SystemColors;
+  metrics: ControlMetrics;
 }
 
 export type SystemThemeResult =

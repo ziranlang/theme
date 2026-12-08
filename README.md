@@ -16,21 +16,24 @@ field and never stores a platform object in guest code.
   high contrast theme names. GNOME's explicit color-scheme preference is honored
   unless `GTK_THEME` supplies an explicit toolkit override. Hidden style probes
   never create a visible GTK window. Toolkit transparency is composited against
-  its actual background. GTK initialization does not change numeric locale.
-* Android reads current configuration, system Material attributes and font scale.
-  Android 12+ uses the system dynamic accent resources. Foreground contrast for
-  the accent uses sRGB luminance. Older supported Android versions use the OS
-  accent. System high-text-contrast and animator-scale settings are read anew.
+  its actual background. GTK paints buttons, entries, dropdowns, checkboxes and
+  radio indicators using the active toolkit styles. The shared controls expose
+  GTK focus, disabled, hover and pressed states, with suggested and flat button
+  variants. GTK initialization does not change numeric locale.
+* Android reads the system Material attributes, font scale, high-text-contrast
+  and animator-scale settings. Android 14 and above use the Material 3 system
+  primary, surface and container color pairs. Android 12 and 13 use the system
+  dynamic tonal palette. Controls use 48 dp minimum touch targets and 56 dp text
+  fields in the shared component scope.
 * Browsers expose CSS system colors, the system menu font and live media queries.
   They may restrict access to the desktop's GTK palette or accent for privacy;
-  this provider reports the browser's actual exposed semantic colors. Dedicated
-  `AccentColor` pairs are used where the browser implements them; otherwise the
-  OS selection pair supplies the application's accent role.
+  the provider reports the browser's semantic colors and pointer capabilities.
+  The component scope adjusts control dimensions for touch and honors reduced
+  motion. Browsers that expose `AccentColor` supply its contrast pair.
 
-The contract does not promise GTK's widget shapes, CSS rules or native widget
-implementations. Material remains the UI component system. The adapter in
-`../mui/system.ts` maps these values into Material tokens; it also scales type
-metrics and preserves the platform's accent/selection foregrounds.
+The adapter in `../mui/system.ts` maps palette, type and control metrics into
+shared component tokens and selects the platform stylesheet scope. Tao
+continues to own application layout, control behavior and accessibility.
 
 ```tsx
 import "../../modules/mui";
@@ -44,7 +47,7 @@ export default <window title="App" w={700} h={800}>
 
 The frame callback checks for changes at most every 250 ms while the scope is
 rendered; it avoids a reactive redraw when nothing changed. Callers can inspect
-`result` for errors and `theme` for the current Material mapping. An unavailable
+`result` for errors and `theme` for the current component mapping. An unavailable
 system theme has no generated palette and its scope remains hidden instead of
 silently substituting a different theme. A caller's explicit `ThemeOptions.mode`
 selects a manually configured Material theme; leaving it absent follows the OS.

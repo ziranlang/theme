@@ -8,6 +8,8 @@ const colorNames = [
   "window",
   "text",
   "surface",
+  "surfaceContainer",
+  "surfaceRaised",
   "surfaceText",
   "field",
   "fieldText",
@@ -18,6 +20,17 @@ const colorNames = [
   "selectionText",
   "disabledText"
 ];
+const heightNames = ["buttonHeight", "fieldHeight"];
+const paddingNames = [
+  "buttonPaddingX",
+  "buttonPaddingY",
+  "fieldPaddingX",
+  "fieldPaddingY"
+];
+
+function dimension(value: unknown, minimum: number): boolean {
+  return typeof value === "number" && value >= minimum && value <= 255;
+}
 
 function color(value: unknown): boolean {
   if (typeof value !== "string" || value.length !== 7 || value.charAt(0) !== "#") {
@@ -72,12 +85,23 @@ export function parseSystemTheme(reply: string): SystemThemeResult {
     !(theme.fontSize >= 1 && theme.fontSize <= 255) ||
     typeof theme.fontWeight !== "number" ||
     !(theme.fontWeight >= 100 && theme.fontWeight <= 1000) ||
-    !isObject(theme.colors)
+    !isObject(theme.colors) ||
+    !isObject(theme.metrics)
   ) {
     return { state: "error", error: "protocol" };
   }
   for (let i = 0; i < colorNames.length; i++) {
     if (!color(theme.colors[colorNames[i]])) {
+      return { state: "error", error: "protocol" };
+    }
+  }
+  for (let i = 0; i < heightNames.length; i++) {
+    if (!dimension(theme.metrics[heightNames[i]], 1)) {
+      return { state: "error", error: "protocol" };
+    }
+  }
+  for (let i = 0; i < paddingNames.length; i++) {
+    if (!dimension(theme.metrics[paddingNames[i]], 0)) {
       return { state: "error", error: "protocol" };
     }
   }

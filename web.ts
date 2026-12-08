@@ -45,6 +45,8 @@ export function prepare() {
           window: color("Canvas"),
           text: color("CanvasText"),
           surface: color("ButtonFace"),
+          surfaceContainer: color("ButtonFace"),
+          surfaceRaised: color("Canvas"),
           surfaceText: color("ButtonText"),
           field: color("Field"),
           fieldText: color("FieldText"),
@@ -63,6 +65,7 @@ export function prepare() {
           colors.accent = color("AccentColor");
           colors.accentText = color("AccentColorText");
         }
+        const touch = matchMedia("(pointer: coarse)").matches;
         return JSON.stringify({
           state: "ready",
           theme: {
@@ -74,7 +77,15 @@ export function prepare() {
             fontFamily: style.fontFamily,
             fontSize: parseFloat(style.fontSize),
             fontWeight: Number(style.fontWeight),
-            colors
+            colors,
+            metrics: {
+              buttonHeight: touch ? 48 : 38,
+              buttonPaddingX: 14,
+              buttonPaddingY: 8,
+              fieldHeight: touch ? 48 : 40,
+              fieldPaddingX: 12,
+              fieldPaddingY: 8
+            }
           }
         });
       } catch {

@@ -40,6 +40,9 @@ public final class SystemTheme {
         double n = channel / 255.0;
         return n <= 0.04045 ? n / 12.92 : Math.pow((n + 0.055) / 1.055, 2.4);
     }
+    private static int tone(Context context, int resource) {
+        return context.getResources().getColor(resource, context.getTheme());
+    }
     public String call(String input) {
         try {
             if (!"read".equals(new JSONObject(input).optString("op")))
@@ -68,25 +71,67 @@ public final class SystemTheme {
             int accentText = luminance > 0.179 ? Color.BLACK : Color.WHITE;
             int selection = opaque(
                 attribute(context, android.R.attr.textColorHighlight), background);
+            int selectionText = text;
+            int surface = background, surfaceContainer = background,
+                surfaceRaised = background;
+            int outline = opaque(
+                attribute(context, android.R.attr.textColorSecondary), background);
+            if (Build.VERSION.SDK_INT >= 34) {
+                background = tone(context,
+                    dark ? android.R.color.system_surface_dark
+                         : android.R.color.system_surface_light);
+                surface = background;
+                surfaceContainer = tone(context,
+                    dark ? android.R.color.system_surface_container_dark
+                         : android.R.color.system_surface_container_light);
+                surfaceRaised = tone(context,
+                    dark ? android.R.color.system_surface_container_high_dark
+                         : android.R.color.system_surface_container_high_light);
+                text = tone(context,
+                    dark ? android.R.color.system_on_surface_dark
+                         : android.R.color.system_on_surface_light);
+                outline = tone(context,
+                    dark ? android.R.color.system_outline_dark
+                         : android.R.color.system_outline_light);
+                accent = tone(context,
+                    dark ? android.R.color.system_primary_dark
+                         : android.R.color.system_primary_light);
+                accentText = tone(context,
+                    dark ? android.R.color.system_on_primary_dark
+                         : android.R.color.system_on_primary_light);
+                selection = tone(context,
+                    dark ? android.R.color.system_primary_container_dark
+                         : android.R.color.system_primary_container_light);
+                selectionText = tone(context,
+                    dark ? android.R.color.system_on_primary_container_dark
+                         : android.R.color.system_on_primary_container_light);
+            }
             JSONObject colors =
                 new JSONObject()
                     .put("window", hex(background))
                     .put("text", hex(text))
-                    .put("surface", hex(background))
+                    .put("surface", hex(surface))
+                    .put("surfaceContainer", hex(surfaceContainer))
+                    .put("surfaceRaised", hex(surfaceRaised))
                     .put("surfaceText", hex(text))
-                    .put("field", hex(background))
+                    .put("field", hex(surfaceContainer))
                     .put("fieldText", hex(text))
-                    .put("border",
-                        hex(opaque(
-                            attribute(context, android.R.attr.textColorSecondary),
-                            background)))
+                    .put("border", hex(outline))
                     .put("accent", hex(accent))
                     .put("accentText", hex(accentText))
                     .put("selection", hex(selection))
-                    .put("selectionText", hex(text))
+                    .put("selectionText", hex(selectionText))
                     .put("disabledText",
-                        hex(opaque(attribute(context, android.R.attr.textColorTertiary),
+                        hex(opaque(Color.argb(97, Color.red(text), Color.green(text),
+                                       Color.blue(text)),
                             background)));
+            JSONObject metrics = new JSONObject()
+                                     .put("buttonHeight", 48)
+                                     .put("buttonPaddingX", 24)
+                                     .put("buttonPaddingY", 10)
+                                     .put("fieldHeight", 56)
+                                     .put("fieldPaddingX", 16)
+                                     .put("fieldPaddingY", 12);
             // High text contrast is a secure system setting available to ordinary apps.
             boolean contrast = Settings.Secure.getInt(activity.getContentResolver(),
                                    "high_text_contrast_enabled", 0)
@@ -111,7 +156,8 @@ public final class SystemTheme {
                     .put("fontFamily", "sans-serif")
                     .put("fontSize", 14 * config.fontScale)
                     .put("fontWeight", fontWeight)
-                    .put("colors", colors);
+                    .put("colors", colors)
+                    .put("metrics", metrics);
             return new JSONObject()
                 .put("state", "ready")
                 .put("theme", theme)

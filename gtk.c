@@ -1,4 +1,7 @@
-#include "../host/services.h"
+#include "services.h"
+#include "platform/x11/appearance.h"
+#include "ui/css/css.h"
+#include <cairo-xlib.h>
 #include <gtk/gtk.h>
 #include <math.h>
 #include <stdint.h>
@@ -6,9 +9,117 @@
 
 typedef struct {
   GtkWidget *window, *button, *entry;
+  GtkStyleContext *check, *radio;
   GSettings *interface;
+  GtkSettings *settings;
   gboolean override, saved_dark;
 } Appearance;
+
+static GtkStyleContext *indicator(GtkWidget *widget, const char *name) {
+  GtkStyleContext *parent = gtk_widget_get_style_context(widget);
+  GtkWidgetPath *path = gtk_widget_path_copy(gtk_style_context_get_path(parent));
+  int index = gtk_widget_path_append_type(path, G_TYPE_NONE);
+  gtk_widget_path_iter_set_object_name(path, index, name);
+  GtkStyleContext *context = gtk_style_context_new();
+  gtk_style_context_set_screen(context, gtk_widget_get_screen(widget));
+  gtk_style_context_set_parent(context, parent);
+  gtk_style_context_set_path(context, path);
+  gtk_widget_path_unref(path);
+  return context;
+}
+
+static GtkStateFlags control_flags(unsigned state) {
+  GtkStateFlags flags = GTK_STATE_FLAG_DIR_LTR;
+  if (state & CSS_DISABLED) {
+    flags |= GTK_STATE_FLAG_INSENSITIVE;
+  } else {
+    if (state & CSS_HOVER) {
+      flags |= GTK_STATE_FLAG_PRELIGHT;
+    }
+    if (state & CSS_ACTIVE) {
+      flags |= GTK_STATE_FLAG_ACTIVE;
+    }
+  }
+  if (state & CSS_FOCUS) {
+    flags |= GTK_STATE_FLAG_FOCUSED;
+  }
+  if (state & CSS_CHECKED) {
+    flags |= GTK_STATE_FLAG_CHECKED;
+  }
+  if (state & CSS_INDETERMINATE) {
+    flags |= GTK_STATE_FLAG_INCONSISTENT;
+  }
+  return flags;
+}
+
+static void draw_control(void *state, Display *display, Drawable target, int width,
+                         int height, AppClip box, AppClip clip, AppAppearance control,
+                         unsigned long *foreground_color) {
+  Appearance *a = state;
+  if (!a->window || box.w <= 0 || box.h <= 0) {
+    return;
+  }
+  GtkStyleContext *context = gtk_widget_get_style_context(
+      control.kind == AppNativeEntry ? a->entry : a->button);
+  if (control.kind == AppNativeCheck) {
+    context = a->check;
+  } else if (control.kind == AppNativeRadio) {
+    context = a->radio;
+  }
+  GtkStateFlags flags = control_flags(control.state);
+  gtk_style_context_save(context);
+  gtk_style_context_set_state(context, flags);
+  if (control.kind == AppNativePrimaryButton) {
+    gtk_style_context_add_class(context, GTK_STYLE_CLASS_SUGGESTED_ACTION);
+  } else if (control.kind == AppNativeFlatButton) {
+    gtk_style_context_add_class(context, GTK_STYLE_CLASS_FLAT);
+  }
+  cairo_surface_t *surface = cairo_xlib_surface_create(
+      display, target, DefaultVisual(display, DefaultScreen(display)), width, height);
+  cairo_t *cr = cairo_create(surface);
+  cairo_rectangle(cr, clip.x, clip.y, clip.w, clip.h);
+  cairo_clip(cr);
+  cairo_translate(cr, box.x, box.y);
+  if (control.kind == AppNativeCheck) {
+    gtk_render_check(context, cr, 0, 0, box.w, box.h);
+  } else if (control.kind == AppNativeRadio) {
+    gtk_render_option(context, cr, 0, 0, box.w, box.h);
+  } else {
+    gtk_render_background(context, cr, 0, 0, box.w, box.h);
+    gtk_render_frame(context, cr, 0, 0, box.w, box.h);
+    if (control.kind == AppNativeSelect) {
+      gtk_render_arrow(context, cr, G_PI, box.w - 20, (box.h - 10) / 2.0, 10);
+    }
+  }
+  if (control.state & CSS_FOCUS_VISIBLE) {
+    gtk_render_focus(context, cr, 0, 0, box.w, box.h);
+  }
+  if (foreground_color) {
+    GdkRGBA rgba;
+    gtk_style_context_get_color(context, flags, &rgba);
+    unsigned long red = (unsigned long)lround(255 * rgba.red);
+    unsigned long green = (unsigned long)lround(255 * rgba.green);
+    unsigned long blue = (unsigned long)lround(255 * rgba.blue);
+    *foreground_color = (red << 16) | (green << 8) | blue;
+  }
+  cairo_destroy(cr);
+  cairo_surface_destroy(surface);
+  gtk_style_context_restore(context);
+}
+
+static void metrics(GString *out, const char *name, GtkWidget *widget) {
+  GtkStyleContext *context = gtk_widget_get_style_context(widget);
+  GtkBorder padding, border;
+  int height = 0;
+  gtk_widget_get_preferred_height(widget, &height, NULL);
+  gtk_style_context_get_padding(context, GTK_STATE_FLAG_NORMAL, &padding);
+  gtk_style_context_get_border(context, GTK_STATE_FLAG_NORMAL, &border);
+  g_string_append_printf(out, "\"%sHeight\":%d,\"%sPaddingX\":%d,\"%sPaddingY\":%d",
+                         name, CLAMP(height, 1, 255), name,
+                         MAX(padding.left + border.left, padding.right + border.right),
+                         name,
+                         MAX(padding.top + border.top, padding.bottom + border.bottom));
+}
 
 static void quote(GString *out, const char *text) {
   g_string_append_c(out, '"');
@@ -25,18 +136,23 @@ static void quote(GString *out, const char *text) {
   g_string_append_c(out, '"');
 }
 
-static GdkRGBA background(GtkWidget *widget, GtkStateFlags flags, GdkRGBA base) {
+static GdkRGBA sample_color(GtkWidget *widget, GtkStateFlags flags, GdkRGBA base,
+                            gboolean frame) {
   GtkStyleContext *context = gtk_widget_get_style_context(widget);
   gtk_style_context_save(context);
   gtk_style_context_set_state(context, flags);
-  cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 8, 8);
+  cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 32, 32);
   cairo_t *cr = cairo_create(surface);
   gdk_cairo_set_source_rgba(cr, &base);
   cairo_paint(cr);
-  gtk_render_background(context, cr, 0, 0, 8, 8);
+  if (frame) {
+    gtk_render_frame(context, cr, 0, 0, 32, 32);
+  } else {
+    gtk_render_background(context, cr, 0, 0, 32, 32);
+  }
   cairo_surface_flush(surface);
-  uint32_t pixel = ((uint32_t *)cairo_image_surface_get_data(
-      surface))[4 * cairo_image_surface_get_stride(surface) / 4 + 4];
+  size_t offset = frame ? 0 : 16 * cairo_image_surface_get_stride(surface) / 4;
+  uint32_t pixel = ((uint32_t *)cairo_image_surface_get_data(surface))[offset + 16];
   GdkRGBA result = {((pixel >> 16) & 255) / 255.0, ((pixel >> 8) & 255) / 255.0,
                     (pixel & 255) / 255.0, 1};
   cairo_destroy(cr);
@@ -70,19 +186,39 @@ static void color(GString *out, const char *name, GdkRGBA value, GdkRGBA base,
                          g, b);
 }
 
+static void settings_changed(GtkSettings *settings, GParamSpec *property,
+                             gpointer data) {
+  (void)settings;
+  (void)property;
+  (void)data;
+  x11_appearance_changed();
+}
+
 static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
   if (!a->window) {
     gtk_disable_setlocale();
     if (!gtk_init_check(NULL, NULL)) {
       return zx_utf8(r, "{\"state\":\"error\",\"error\":\"unavailable\"}");
     }
+    a->settings = gtk_settings_get_default();
+    g_signal_connect(a->settings, "notify::gtk-theme-name",
+                     G_CALLBACK(settings_changed), a);
+    g_signal_connect(a->settings, "notify::gtk-application-prefer-dark-theme",
+                     G_CALLBACK(settings_changed), a);
     a->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     a->button = gtk_button_new();
     a->entry = gtk_entry_new();
+    GtkWidget *check = gtk_check_button_new();
+    GtkWidget *radio = gtk_radio_button_new(NULL);
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_container_add(GTK_CONTAINER(a->window), box);
     gtk_container_add(GTK_CONTAINER(box), a->button);
     gtk_container_add(GTK_CONTAINER(box), a->entry);
+    gtk_container_add(GTK_CONTAINER(box), check);
+    gtk_container_add(GTK_CONTAINER(box), radio);
+    gtk_widget_show_all(box);
+    a->check = indicator(check, "check");
+    a->radio = indicator(radio, "radio");
     GSettingsSchemaSource *source = g_settings_schema_source_get_default();
     GSettingsSchema *schema = source ? g_settings_schema_source_lookup(
                                            source, "org.gnome.desktop.interface", TRUE)
@@ -97,7 +233,7 @@ static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
   for (int i = 0; i < 32 && g_main_context_pending(NULL); i++) {
     g_main_context_iteration(NULL, FALSE);
   }
-  GtkSettings *settings = gtk_settings_get_default();
+  GtkSettings *settings = a->settings;
   // GTK_THEME is the user's explicit toolkit override. Otherwise honor GNOME's
   // appearance preference, including on desktops that also publish XSettings.
   if (a->interface && !g_getenv("GTK_THEME")) {
@@ -132,20 +268,19 @@ static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
   }
   GdkRGBA clear = {0, 0, 0, 0};
   GdkRGBA window = named(a->window, "theme_bg_color",
-                         background(a->window, GTK_STATE_FLAG_NORMAL, clear));
+                         sample_color(a->window, GTK_STATE_FLAG_NORMAL, clear, FALSE));
   GdkRGBA text =
       named(a->window, "theme_fg_color", foreground(a->window, GTK_STATE_FLAG_NORMAL));
-  GdkRGBA surface = background(a->button, GTK_STATE_FLAG_NORMAL, window);
+  GdkRGBA surface = sample_color(a->button, GTK_STATE_FLAG_NORMAL, window, FALSE);
   GdkRGBA field = named(a->entry, "theme_base_color",
-                        background(a->entry, GTK_STATE_FLAG_NORMAL, window));
-  GdkRGBA selected = named(a->entry, "theme_selected_bg_color",
-                           background(a->entry, GTK_STATE_FLAG_SELECTED, field));
+                        sample_color(a->entry, GTK_STATE_FLAG_NORMAL, window, FALSE));
+  GdkRGBA selected =
+      named(a->entry, "theme_selected_bg_color",
+            sample_color(a->entry, GTK_STATE_FLAG_SELECTED, field, FALSE));
   GdkRGBA selected_text = named(a->entry, "theme_selected_fg_color",
                                 foreground(a->entry, GTK_STATE_FLAG_SELECTED));
-  GdkRGBA border;
-  gtk_style_context_get_border_color(gtk_widget_get_style_context(a->entry),
-                                     GTK_STATE_FLAG_NORMAL, &border);
-  border = named(a->entry, "borders", border);
+  GdkRGBA border = named(a->entry, "borders",
+                         sample_color(a->entry, GTK_STATE_FLAG_NORMAL, field, TRUE));
   PangoFontDescription *description = pango_font_description_from_string(font);
   double size = pango_font_description_get_size(description) / (double)PANGO_SCALE;
   if (!pango_font_description_get_size_is_absolute(description)) {
@@ -182,6 +317,8 @@ static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
   color(out, "window", window, window, 0);
   color(out, "text", text, window, 1);
   color(out, "surface", surface, window, 1);
+  color(out, "surfaceContainer", surface, window, 1);
+  color(out, "surfaceRaised", window, window, 1);
   color(out, "surfaceText", foreground(a->button, GTK_STATE_FLAG_NORMAL), surface, 1);
   color(out, "field", field, window, 1);
   color(
@@ -195,6 +332,10 @@ static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
   color(out, "selectionText", selected_text, selected, 1);
   color(out, "disabledText", foreground(a->button, GTK_STATE_FLAG_INSENSITIVE), window,
         1);
+  g_string_append(out, "},\"metrics\":{");
+  metrics(out, "button", a->button);
+  g_string_append_c(out, ',');
+  metrics(out, "field", a->entry);
   g_string_append(out, "}}}");
   ZxValue value = zx_utf8(r, out->str);
   g_string_free(out, TRUE);
@@ -214,6 +355,12 @@ static ZxValue call(ZxRuntime *r, void *state, ZxValue request) {
 
 static void dispose(void *state) {
   Appearance *a = state;
+  x11_appearance_host(NULL, NULL);
+  if (a->settings) {
+    g_signal_handlers_disconnect_by_data(a->settings, a);
+  }
+  g_clear_object(&a->check);
+  g_clear_object(&a->radio);
   if (a->window) {
     gtk_widget_destroy(a->window);
   }
@@ -223,5 +370,7 @@ static void dispose(void *state) {
 
 void zx_theme_prepare(ZxRuntime *r, void *platform) {
   (void)platform;
-  zx_register_service(r, "theme", call, g_new0(Appearance, 1), dispose);
+  Appearance *a = g_new0(Appearance, 1);
+  x11_appearance_host(draw_control, a);
+  zx_register_service(r, "theme", call, a, dispose);
 }
