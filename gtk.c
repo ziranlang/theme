@@ -7,27 +7,12 @@
 #include <stdint.h>
 #include <string.h>
 
-enum { RENDERINGS = 64, RENDERING_BYTES = 8 * 1024 * 1024 };
-
-typedef struct {
-  AppAppearance control;
-  int width, height, x, y;
-  unsigned long foreground;
-  cairo_surface_t *image;
-  size_t bytes;
-  guint64 used;
-} Rendering;
-
 typedef struct {
   GtkWidget *window, *button, *entry;
   GtkStyleContext *check, *radio;
   GSettings *interface;
   GtkSettings *settings;
   gboolean override, saved_dark;
-  Rendering renderings[RENDERINGS];
-  int nrenderings;
-  size_t rendering_bytes;
-  guint64 clock;
 } Appearance;
 
 static GtkStyleContext *indicator(GtkWidget *widget, const char *name) {
@@ -67,18 +52,13 @@ static GtkStateFlags control_flags(unsigned state) {
   return flags;
 }
 
-static void forget_renderings(Appearance *a) {
-  for (int i = 0; i < a->nrenderings; i++) {
-    if (a->renderings[i].image) {
-      cairo_surface_destroy(a->renderings[i].image);
-    }
+static void draw_control(void *state, Display *display, Drawable target, int width,
+                         int height, AppClip box, AppClip clip, AppAppearance control,
+                         unsigned long *foreground_color) {
+  Appearance *a = state;
+  if (!a->window || box.w <= 0 || box.h <= 0) {
+    return;
   }
-  a->nrenderings = 0;
-  a->rendering_bytes = 0;
-}
-
-static void render_control(Appearance *a, cairo_t *cr, int width, int height,
-                           AppAppearance control, unsigned long *foreground) {
   GtkStyleContext *context = gtk_widget_get_style_context(
       control.kind == AppNativeEntry ? a->entry : a->button);
   if (control.kind == AppNativeCheck) {
@@ -94,137 +74,37 @@ static void render_control(Appearance *a, cairo_t *cr, int width, int height,
   } else if (control.kind == AppNativeFlatButton) {
     gtk_style_context_add_class(context, GTK_STYLE_CLASS_FLAT);
   }
-  if (control.kind == AppNativeCheck) {
-    gtk_render_check(context, cr, 0, 0, width, height);
-  } else if (control.kind == AppNativeRadio) {
-    gtk_render_option(context, cr, 0, 0, width, height);
-  } else {
-    gtk_render_background(context, cr, 0, 0, width, height);
-    gtk_render_frame(context, cr, 0, 0, width, height);
-    if (control.kind == AppNativeSelect) {
-      gtk_render_arrow(context, cr, G_PI, width - 20, (height - 10) / 2.0, 10);
-    }
-  }
-  if (control.state & CSS_FOCUS_VISIBLE) {
-    gtk_render_focus(context, cr, 0, 0, width, height);
-  }
-  GdkRGBA rgba;
-  gtk_style_context_get_color(context, flags, &rgba);
-  unsigned long red = (unsigned long)lround(255 * rgba.red);
-  unsigned long green = (unsigned long)lround(255 * rgba.green);
-  unsigned long blue = (unsigned long)lround(255 * rgba.blue);
-  *foreground = (red << 16) | (green << 8) | blue;
-  gtk_style_context_restore(context);
-}
-
-static Rendering *cached_rendering(Appearance *a, AppAppearance control, int width,
-                                   int height) {
-  for (int i = 0; i < a->nrenderings; i++) {
-    Rendering *cached = &a->renderings[i];
-    if (cached->control.kind == control.kind &&
-        cached->control.state == control.state && cached->width == width &&
-        cached->height == height) {
-      cached->used = ++a->clock;
-      return cached;
-    }
-  }
-  return NULL;
-}
-
-static void evict_oldest(Appearance *a) {
-  int oldest = 0;
-  for (int i = 1; i < a->nrenderings; i++) {
-    if (a->renderings[i].used < a->renderings[oldest].used) {
-      oldest = i;
-    }
-  }
-  if (a->renderings[oldest].image) {
-    cairo_surface_destroy(a->renderings[oldest].image);
-  }
-  a->rendering_bytes -= a->renderings[oldest].bytes;
-  a->renderings[oldest] = a->renderings[--a->nrenderings];
-}
-
-static Rendering *keep_rendering(Appearance *a, AppAppearance control, int width,
-                                 int height) {
-  unsigned long foreground;
-  cairo_surface_t *recording =
-      cairo_recording_surface_create(CAIRO_CONTENT_COLOR_ALPHA, NULL);
-  cairo_t *record = cairo_create(recording);
-  render_control(a, record, width, height, control, &foreground);
-  cairo_destroy(record);
-  double x, y, w, h;
-  cairo_recording_surface_ink_extents(recording, &x, &y, &w, &h);
-  cairo_surface_destroy(recording);
-  double left = floor(x), top = floor(y), right = ceil(x + w), bottom = ceil(y + h);
-  double area = (right - left) * (bottom - top) * 4;
-  if (!(area >= 0 && area <= RENDERING_BYTES)) {
-    return NULL;
-  }
-  int image_width = (int)(right - left), image_height = (int)(bottom - top);
-  size_t bytes = (size_t)area;
-  cairo_surface_t *image = NULL;
-  if (image_width > 0 && image_height > 0) {
-    image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, image_width, image_height);
-    if (cairo_surface_status(image) != CAIRO_STATUS_SUCCESS) {
-      cairo_surface_destroy(image);
-      return NULL;
-    }
-    cairo_t *cr = cairo_create(image);
-    cairo_translate(cr, -left, -top);
-    render_control(a, cr, width, height, control, &foreground);
-    cairo_destroy(cr);
-    cairo_surface_flush(image);
-  } else {
-    bytes = 0;
-  }
-  while (a->nrenderings && (a->nrenderings == RENDERINGS ||
-                            a->rendering_bytes + bytes > RENDERING_BYTES)) {
-    evict_oldest(a);
-  }
-  Rendering *kept = &a->renderings[a->nrenderings++];
-  *kept = (Rendering){.control = control,
-                      .width = width,
-                      .height = height,
-                      .x = (int)left,
-                      .y = (int)top,
-                      .foreground = foreground,
-                      .image = image,
-                      .bytes = bytes,
-                      .used = ++a->clock};
-  a->rendering_bytes += bytes;
-  return kept;
-}
-
-static void draw_control(void *state, Display *display, Drawable target, int width,
-                         int height, AppClip box, AppClip clip, AppAppearance control,
-                         unsigned long *foreground_color) {
-  Appearance *a = state;
-  if (!a->window || box.w <= 0 || box.h <= 0) {
-    return;
-  }
-  unsigned long foreground = 0;
-  Rendering *cached = cached_rendering(a, control, box.w, box.h);
-  if (!cached) {
-    cached = keep_rendering(a, control, box.w, box.h);
-  }
   cairo_surface_t *surface = cairo_xlib_surface_create(
       display, target, DefaultVisual(display, DefaultScreen(display)), width, height);
   cairo_t *cr = cairo_create(surface);
   cairo_rectangle(cr, clip.x, clip.y, clip.w, clip.h);
   cairo_clip(cr);
-  if (cached && cached->image) {
-    cairo_set_source_surface(cr, cached->image, box.x + cached->x, box.y + cached->y);
-    cairo_paint(cr);
-  } else if (!cached) {
-    cairo_translate(cr, box.x, box.y);
-    render_control(a, cr, box.w, box.h, control, &foreground);
+  cairo_translate(cr, box.x, box.y);
+  if (control.kind == AppNativeCheck) {
+    gtk_render_check(context, cr, 0, 0, box.w, box.h);
+  } else if (control.kind == AppNativeRadio) {
+    gtk_render_option(context, cr, 0, 0, box.w, box.h);
+  } else {
+    gtk_render_background(context, cr, 0, 0, box.w, box.h);
+    gtk_render_frame(context, cr, 0, 0, box.w, box.h);
+    if (control.kind == AppNativeSelect) {
+      gtk_render_arrow(context, cr, G_PI, box.w - 20, (box.h - 10) / 2.0, 10);
+    }
+  }
+  if (control.state & CSS_FOCUS_VISIBLE) {
+    gtk_render_focus(context, cr, 0, 0, box.w, box.h);
   }
   if (foreground_color) {
-    *foreground_color = cached ? cached->foreground : foreground;
+    GdkRGBA rgba;
+    gtk_style_context_get_color(context, flags, &rgba);
+    unsigned long red = (unsigned long)lround(255 * rgba.red);
+    unsigned long green = (unsigned long)lround(255 * rgba.green);
+    unsigned long blue = (unsigned long)lround(255 * rgba.blue);
+    *foreground_color = (red << 16) | (green << 8) | blue;
   }
   cairo_destroy(cr);
   cairo_surface_destroy(surface);
+  gtk_style_context_restore(context);
 }
 
 static void metrics(GString *out, const char *name, GtkWidget *widget) {
@@ -310,17 +190,11 @@ static void settings_changed(GtkSettings *settings, GParamSpec *property,
                              gpointer data) {
   (void)settings;
   (void)property;
-  forget_renderings(data);
+  (void)data;
   x11_appearance_changed();
 }
 
-static void style_changed(GtkStyleContext *context, gpointer data) {
-  (void)context;
-  forget_renderings(data);
-}
-
 static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
-  forget_renderings(a);
   if (!a->window) {
     gtk_disable_setlocale();
     if (!gtk_init_check(NULL, NULL)) {
@@ -345,12 +219,6 @@ static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
     gtk_widget_show_all(box);
     a->check = indicator(check, "check");
     a->radio = indicator(radio, "radio");
-    GtkStyleContext *contexts[] = {gtk_widget_get_style_context(a->button),
-                                   gtk_widget_get_style_context(a->entry), a->check,
-                                   a->radio};
-    for (size_t i = 0; i < G_N_ELEMENTS(contexts); i++) {
-      g_signal_connect(contexts[i], "changed", G_CALLBACK(style_changed), a);
-    }
     GSettingsSchemaSource *source = g_settings_schema_source_get_default();
     GSettingsSchema *schema = source ? g_settings_schema_source_lookup(
                                            source, "org.gnome.desktop.interface", TRUE)
@@ -488,7 +356,6 @@ static ZxValue call(ZxRuntime *r, void *state, ZxValue request) {
 static void dispose(void *state) {
   Appearance *a = state;
   x11_appearance_host(NULL, NULL);
-  forget_renderings(a);
   if (a->settings) {
     g_signal_handlers_disconnect_by_data(a->settings, a);
   }
