@@ -1,6 +1,5 @@
 package com.ziran.modules;
 
-import android.app.Activity;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -12,9 +11,9 @@ import org.json.JSONObject;
 
 /** Live system appearance, independent of the application's Material palette. */
 public final class SystemTheme {
-    private final Activity activity;
-    public SystemTheme(Activity owner) {
-        activity = owner;
+    private final Context application;
+    public SystemTheme(Context application) {
+        this.application = application;
     }
     private static String hex(int color) {
         return String.format(java.util.Locale.ROOT, "#%06x", color & 0xffffff);
@@ -48,11 +47,11 @@ public final class SystemTheme {
             if (!"read".equals(new JSONObject(input).optString("op")))
                 return "{\"state\":\"error\",\"error\":\"protocol\"}";
             Configuration config =
-                new Configuration(activity.getResources().getConfiguration());
+                new Configuration(application.getResources().getConfiguration());
             boolean dark = (config.uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
             Context context =
-                new ContextThemeWrapper(activity.createConfigurationContext(config),
+                new ContextThemeWrapper(application.createConfigurationContext(config),
                     dark ? android.R.style.Theme_Material_NoActionBar
                          : android.R.style.Theme_Material_Light_NoActionBar);
             int background = attribute(context, android.R.attr.colorBackground);
@@ -133,10 +132,10 @@ public final class SystemTheme {
                                      .put("fieldPaddingX", 16)
                                      .put("fieldPaddingY", 12);
             // High text contrast is a secure system setting available to ordinary apps.
-            boolean contrast = Settings.Secure.getInt(activity.getContentResolver(),
+            boolean contrast = Settings.Secure.getInt(application.getContentResolver(),
                                    "high_text_contrast_enabled", 0)
                 != 0;
-            boolean reduced = Settings.Global.getFloat(activity.getContentResolver(),
+            boolean reduced = Settings.Global.getFloat(application.getContentResolver(),
                                   Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
                 == 0;
             int fontWeight = 400;
