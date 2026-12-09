@@ -11,7 +11,7 @@ enum { RENDERINGS = 64, RENDERING_BYTES = 8 * 1024 * 1024 };
 
 typedef struct {
   AppAppearance control;
-  int width, height;
+  int width, height, x, y;
   unsigned long foreground;
   cairo_surface_t *image;
   size_t bytes;
@@ -69,7 +69,9 @@ static GtkStateFlags control_flags(unsigned state) {
 
 static void forget_renderings(Appearance *a) {
   for (int i = 0; i < a->nrenderings; i++) {
-    cairo_surface_destroy(a->renderings[i].image);
+    if (a->renderings[i].image) {
+      cairo_surface_destroy(a->renderings[i].image);
+    }
   }
   a->nrenderings = 0;
   a->rendering_bytes = 0;
@@ -115,8 +117,8 @@ static void render_control(Appearance *a, cairo_t *cr, int width, int height,
   gtk_style_context_restore(context);
 }
 
-static Rendering *rendering(Appearance *a, AppAppearance control, int width,
-                            int height) {
+static Rendering *cached_rendering(Appearance *a, AppAppearance control, int width,
+                                   int height) {
   for (int i = 0; i < a->nrenderings; i++) {
     Rendering *cached = &a->renderings[i];
     if (cached->control.kind == control.kind &&
@@ -126,32 +128,72 @@ static Rendering *rendering(Appearance *a, AppAppearance control, int width,
       return cached;
     }
   }
-  size_t bytes = (size_t)width * (size_t)height * 4;
+  return NULL;
+}
+
+static void evict_oldest(Appearance *a) {
+  int oldest = 0;
+  for (int i = 1; i < a->nrenderings; i++) {
+    if (a->renderings[i].used < a->renderings[oldest].used) {
+      oldest = i;
+    }
+  }
+  if (a->renderings[oldest].image) {
+    cairo_surface_destroy(a->renderings[oldest].image);
+  }
+  a->rendering_bytes -= a->renderings[oldest].bytes;
+  a->renderings[oldest] = a->renderings[--a->nrenderings];
+}
+
+static Rendering *keep_rendering(Appearance *a, AppAppearance control, int width,
+                                 int height) {
+  unsigned long foreground;
+  cairo_surface_t *recording =
+      cairo_recording_surface_create(CAIRO_CONTENT_COLOR_ALPHA, NULL);
+  cairo_t *record = cairo_create(recording);
+  render_control(a, record, width, height, control, &foreground);
+  cairo_destroy(record);
+  double x, y, w, h;
+  cairo_recording_surface_ink_extents(recording, &x, &y, &w, &h);
+  cairo_surface_destroy(recording);
+  double left = floor(x), top = floor(y), right = ceil(x + w), bottom = ceil(y + h);
+  double area = (right - left) * (bottom - top) * 4;
+  if (!(area >= 0 && area <= RENDERING_BYTES)) {
+    return NULL;
+  }
+  int image_width = (int)(right - left), image_height = (int)(bottom - top);
+  size_t bytes = (size_t)area;
+  cairo_surface_t *image = NULL;
+  if (image_width > 0 && image_height > 0) {
+    image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, image_width, image_height);
+    if (cairo_surface_status(image) != CAIRO_STATUS_SUCCESS) {
+      cairo_surface_destroy(image);
+      return NULL;
+    }
+    cairo_t *cr = cairo_create(image);
+    cairo_translate(cr, -left, -top);
+    render_control(a, cr, width, height, control, &foreground);
+    cairo_destroy(cr);
+    cairo_surface_flush(image);
+  } else {
+    bytes = 0;
+  }
   while (a->nrenderings && (a->nrenderings == RENDERINGS ||
                             a->rendering_bytes + bytes > RENDERING_BYTES)) {
-    int oldest = 0;
-    for (int i = 1; i < a->nrenderings; i++) {
-      if (a->renderings[i].used < a->renderings[oldest].used) {
-        oldest = i;
-      }
-    }
-    cairo_surface_destroy(a->renderings[oldest].image);
-    a->rendering_bytes -= a->renderings[oldest].bytes;
-    a->renderings[oldest] = a->renderings[--a->nrenderings];
+    evict_oldest(a);
   }
-  Rendering *fresh = &a->renderings[a->nrenderings++];
-  *fresh = (Rendering){.control = control,
-                       .width = width,
-                       .height = height,
-                       .bytes = bytes,
-                       .used = ++a->clock};
-  fresh->image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
-  cairo_t *cr = cairo_create(fresh->image);
-  render_control(a, cr, width, height, control, &fresh->foreground);
-  cairo_destroy(cr);
-  cairo_surface_flush(fresh->image);
+  Rendering *kept = &a->renderings[a->nrenderings++];
+  *kept = (Rendering){.control = control,
+                      .width = width,
+                      .height = height,
+                      .x = (int)left,
+                      .y = (int)top,
+                      .foreground = foreground,
+                      .image = image,
+                      .bytes = bytes,
+                      .used = ++a->clock};
   a->rendering_bytes += bytes;
-  return fresh;
+  return kept;
 }
 
 static void draw_control(void *state, Display *display, Drawable target, int width,
@@ -161,16 +203,25 @@ static void draw_control(void *state, Display *display, Drawable target, int wid
   if (!a->window || box.w <= 0 || box.h <= 0) {
     return;
   }
-  Rendering *cached = rendering(a, control, box.w, box.h);
+  unsigned long foreground = 0;
+  Rendering *cached = cached_rendering(a, control, box.w, box.h);
+  if (!cached) {
+    cached = keep_rendering(a, control, box.w, box.h);
+  }
   cairo_surface_t *surface = cairo_xlib_surface_create(
       display, target, DefaultVisual(display, DefaultScreen(display)), width, height);
   cairo_t *cr = cairo_create(surface);
   cairo_rectangle(cr, clip.x, clip.y, clip.w, clip.h);
   cairo_clip(cr);
-  cairo_set_source_surface(cr, cached->image, box.x, box.y);
-  cairo_paint(cr);
+  if (cached && cached->image) {
+    cairo_set_source_surface(cr, cached->image, box.x + cached->x, box.y + cached->y);
+    cairo_paint(cr);
+  } else if (!cached) {
+    cairo_translate(cr, box.x, box.y);
+    render_control(a, cr, box.w, box.h, control, &foreground);
+  }
   if (foreground_color) {
-    *foreground_color = cached->foreground;
+    *foreground_color = cached ? cached->foreground : foreground;
   }
   cairo_destroy(cr);
   cairo_surface_destroy(surface);
