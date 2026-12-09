@@ -1,16 +1,18 @@
 package com.ziran.modules;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.content.res.TypedArray;
 import android.graphics.Color;
 import android.os.Build;
 import android.provider.Settings;
-import android.util.TypedValue;
 import android.view.ContextThemeWrapper;
 import org.json.JSONObject;
 
 /** Live system appearance, independent of the application's Material palette. */
 public final class SystemTheme {
+    private static final int[] ENABLED = {android.R.attr.state_enabled};
     private final Context application;
     public SystemTheme(Context application) {
         this.application = application;
@@ -27,13 +29,15 @@ public final class SystemTheme {
             (Color.blue(color) * alpha + Color.blue(background) * inverse + 127) / 255);
     }
     private static int attribute(Context context, int id) {
-        TypedValue value = new TypedValue();
-        if (!context.getTheme().resolveAttribute(id, value, true))
-            throw new IllegalStateException("Missing system color");
-        if (value.type >= TypedValue.TYPE_FIRST_COLOR_INT
-            && value.type <= TypedValue.TYPE_LAST_COLOR_INT)
-            return value.data;
-        return context.getResources().getColor(value.resourceId);
+        TypedArray attributes = context.obtainStyledAttributes(new int[] {id});
+        try {
+            ColorStateList colors = attributes.getColorStateList(0);
+            if (colors == null)
+                throw new IllegalStateException("Missing system color");
+            return colors.getColorForState(ENABLED, colors.getDefaultColor());
+        } finally {
+            attributes.recycle();
+        }
     }
     private static double linear(int channel) {
         double n = channel / 255.0;
