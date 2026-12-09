@@ -1,12 +1,12 @@
 {
   "bundle": {
     "file": "bundle.tar",
-    "sha256": "c1f6c0b52d89ee8e676d8381f5a418ce8825256cd1b7c42bcb3669bcfea43917"
+    "sha256": "bd200b01f96af400ef931c3531bf5aa4af691714a216a1db0438cbae978fe785"
   },
-  "commit": "68c5eb4d3a76efcebbe13ca433cd6e86eca5e0a7",
+  "commit": "58876092f753fddf04e96ee90a800ecd934ba3e7",
   "dependencies": {
     "ziran/host": {
-      "commit": "32bea79daf8cd07fc531f5d6a7986238c261c45b",
+      "commit": "824715902e286f220c243b5d70a6bc5e2616ec50",
       "source": "sibling:host"
     },
     "ziran/json": {
@@ -68,7 +68,7 @@
   "format": 1,
   "hosts": {
     "files": {
-      "SystemTheme.java": "a42554932c8b218cdaf0fc2fcf72da5d018fc9496b8300d931478d44f5a8fa6d",
+      "SystemTheme.java": "8ad6025ac86b9c06578eb00c4398bdcd0408ace35b0a009e54c23a822730764f",
       "android.c": "e5b5f4c19290713be61bfeea4389d73a2c7a0f17685159520432b202ce06c668",
       "gtk.c": "3c2a5749b71b0027f7210aa47225ccaa261883e4caa1827b05acd57b69a8adbc",
       "service.json": "6dd5f96e3cff1eed887f0230d2715ae620fffe9b66e70cab39d7b5714052e5de",
@@ -78,8 +78,8 @@
   },
   "name": "ziran/theme",
   "toolchain": {
-    "commit": "84dfa07edd0fd07c461069fb7913b4c819b56ba3",
-    "compiler_sha256": "740ad8879d791c1fe3b5118e6ac6a54a1328abc4ebd38cbdac9b3e63f0bd1cb4",
+    "commit": "f8fec3a473e1a28fd75a97db0fb7801416b8885e",
+    "compiler_sha256": "52ae45408b2c76d76cae796829e852a606cd6381c60ad86050166521f27675f0",
     "repository": "ziran/tao",
     "ziran_sha256": "840363c61122ea2f83415205eb6d8d645bb4adc4c9b4e738528b6a0136156308"
   }
