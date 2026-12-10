@@ -32,7 +32,7 @@ field and never stores a platform object in guest code.
   motion. Browsers that expose `AccentColor` supply its contrast pair.
 
 The adapter in `../mui/system.ts` maps palette, type and control metrics into
-shared component tokens and selects the platform stylesheet scope. Tao
+shared component tokens and selects the platform stylesheet scope. Ziran
 continues to own application layout, control behavior and accessibility.
 
 ```tsx
