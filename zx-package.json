@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "ziran/theme",
-  "description": "Generic Tao theme module for portable ZX applications.",
+  "description": "Follow the system's light or dark appearance.",
   "entries": {
     "system": {
       "source": "system.ts",
