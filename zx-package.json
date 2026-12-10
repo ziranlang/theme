@@ -18,6 +18,7 @@
       "SystemTheme.java",
       "android.c",
       "gtk.c"
-    ]
+    ],
+    "native": "native.json"
   }
 }
