@@ -5,6 +5,11 @@ service. Importing `types.ts` only is host independent. The provider returns
 explicit `ready`, `unavailable` or malformed-protocol results. A missing host is
 never reported as a synthetic light theme.
 
+The reader and validation compile from `client.c` into portable ZX. Native,
+Android and browser runners execute the same validation; the `theme` service
+only supplies the platform appearance data. No native or Wasm reader provider
+is required.
+
 The shared contract includes the actual window, text, control, field, border,
 accent and selection color pairs, disabled text, font family/size/weight,
 light/dark appearance, high contrast and reduced motion. Colors are opaque sRGB

@@ -9,8 +9,7 @@
     }
   },
   "dependencies": {
-    "ziran/json": "e267d4c3023c621f344cf6c7acce5fa7f7c6a996",
-    "ziran/host": "769588508ceb7348a469175133ec5fc1bda74b0a"
+    "ziran/host": "e57f8eab328a2a61b244deef35ed7f96610405d7"
   },
   "hosts": {
     "service": "service.json",
@@ -18,7 +17,6 @@
       "SystemTheme.java",
       "android.c",
       "gtk.c"
-    ],
-    "native": "native.json"
+    ]
   }
 }
