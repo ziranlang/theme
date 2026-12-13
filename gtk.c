@@ -7,6 +7,11 @@
 #include <stdint.h>
 #include <string.h>
 
+/* Embedded UI hosts such as LÖVE paint their own controls. They still read
+   GTK settings, but only the X11 view renderer owns these paint hooks. */
+__attribute__((weak)) void x11_appearance_host(X11AppearanceDraw draw, void *state);
+__attribute__((weak)) void x11_appearance_changed(void);
+
 typedef struct {
   GtkWidget *window, *button, *entry;
   GtkStyleContext *check, *radio;
@@ -191,7 +196,9 @@ static void settings_changed(GtkSettings *settings, GParamSpec *property,
   (void)settings;
   (void)property;
   (void)data;
-  x11_appearance_changed();
+  if (x11_appearance_changed) {
+    x11_appearance_changed();
+  }
 }
 
 static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
@@ -355,7 +362,9 @@ static ZxValue call(ZxRuntime *r, void *state, ZxValue request) {
 
 static void dispose(void *state) {
   Appearance *a = state;
-  x11_appearance_host(NULL, NULL);
+  if (x11_appearance_host) {
+    x11_appearance_host(NULL, NULL);
+  }
   if (a->settings) {
     g_signal_handlers_disconnect_by_data(a->settings, a);
   }
@@ -371,6 +380,8 @@ static void dispose(void *state) {
 void zx_theme_prepare(ZxRuntime *r, void *platform) {
   (void)platform;
   Appearance *a = g_new0(Appearance, 1);
-  x11_appearance_host(draw_control, a);
+  if (x11_appearance_host) {
+    x11_appearance_host(draw_control, a);
+  }
   zx_register_service(r, "theme", call, a, dispose);
 }
