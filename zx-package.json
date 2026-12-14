@@ -1,6 +1,7 @@
 {
   "format": 1,
   "name": "ziran/theme",
+  "license": "BSD-3-Clause",
   "description": "Follow the system's light or dark appearance.",
   "entries": {
     "system": {
@@ -18,5 +19,6 @@
       "android.c",
       "gtk.c"
     ]
-  }
+  },
+  "assets": ["LICENSE"]
 }
