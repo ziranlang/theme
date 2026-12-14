@@ -34,7 +34,9 @@ field and never stores a platform object in guest code.
   They may restrict access to the desktop's GTK palette or accent for privacy;
   the provider reports the browser's semantic colors and pointer capabilities.
   The component scope adjusts control dimensions for touch and honors reduced
-  motion. Browsers that expose `AccentColor` supply its contrast pair.
+  motion. Embedded apps honor an explicit light or dark `color-scheme` on a
+  same-origin iframe, including changes made while the app is open.
+  Browsers that expose `AccentColor` supply its contrast pair.
 
 The adapter in `../mui/system.ts` maps palette, type and control metrics into
 shared component tokens and selects the platform stylesheet scope. Ziran

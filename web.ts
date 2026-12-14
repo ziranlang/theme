@@ -35,7 +35,13 @@ export function prepare() {
         if (JSON.parse(input)?.op !== "read") {
           return '{"state":"error","error":"protocol"}';
         }
-        const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+        // A same-origin embedder may explicitly select a scheme for the app.
+        // Chromium keeps the OS media query unchanged in same-origin frames.
+        const frame = window.frameElement;
+        const scheme = frame ? getComputedStyle(frame).colorScheme : "normal";
+        const dark =
+          scheme === "dark" ||
+          (scheme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
         const highContrast =
           matchMedia("(forced-colors: active)").matches ||
           matchMedia("(prefers-contrast: more)").matches;
