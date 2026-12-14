@@ -78,8 +78,8 @@ zx_value parse_system_theme(zx_value reply) {
   }
   zx_value source = property(theme, "source"), mode = property(theme, "mode");
   zx_value colors = property(theme, "colors"), metrics = property(theme, "metrics");
-  if ((!equal_text(source, "gtk") && !equal_text(source, "android") &&
-       !equal_text(source, "browser")) ||
+  if ((!equal_text(source, "gtk") && !equal_text(source, "windows") &&
+       !equal_text(source, "android") && !equal_text(source, "browser")) ||
       !text(property(theme, "name")) ||
       (!equal_text(mode, "light") && !equal_text(mode, "dark")) ||
       !equal_text(zxv_typeof(property(theme, "highContrast")), "boolean") ||

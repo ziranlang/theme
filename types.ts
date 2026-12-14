@@ -26,7 +26,7 @@ export interface ControlMetrics {
 }
 
 export interface SystemTheme {
-  source: "gtk" | "android" | "browser";
+  source: "gtk" | "windows" | "android" | "browser";
   name: string;
   mode: "light" | "dark";
   highContrast: boolean;

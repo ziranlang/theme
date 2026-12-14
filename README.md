@@ -30,6 +30,13 @@ field and never stores a platform object in guest code.
   primary, surface and container color pairs. Android 12 and 13 use the system
   dynamic tonal palette. Controls use 48 dp minimum touch targets and 56 dp text
   fields in the shared component scope.
+* Windows reads the classic Win32 state: the non-client metrics message font,
+  system parameters for high contrast and client-area animation, GetSysColor
+  palette roles and the Personalize registry values for the light or dark
+  preference and accent color. Metrics use the classic control sizes at 96
+  logical pixels per inch and colors are opaque system roles. Nothing is
+  cached, so each read reflects the current desktop settings.
+
 * Browsers expose CSS system colors, the system menu font and live media queries.
   They may restrict access to the desktop's GTK palette or accent for privacy;
   the provider reports the browser's semantic colors and pointer capabilities.

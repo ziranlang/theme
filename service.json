@@ -3,5 +3,6 @@
   "prepare": "zx_theme_prepare",
   "native": {"sources": ["gtk.c"], "packages": ["gtk+-3.0"]},
   "android": {"sources": ["android.c"], "java": ["SystemTheme.java"]},
-  "web": "web.ts"
+  "web": "web.ts",
+  "windows": {"sources": ["windows.c"], "libraries": ["user32", "advapi32"]}
 }
