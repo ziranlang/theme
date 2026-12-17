@@ -1,7 +1,7 @@
 #include "services.h"
 #include "platform/x11/appearance.h"
 #include "ui/css/css.h"
-#include <cairo-xlib.h>
+#include <cairo.h>
 #include <gtk/gtk.h>
 #include <math.h>
 #include <stdint.h>
@@ -69,13 +69,13 @@ static void paint_indicator(GtkStyleContext *context, cairo_t *cr, int kind, int
   }
 }
 
-static void draw_control(void *state, Display *display, Drawable target, int width,
-                         int height, AppClip box, AppClip clip, AppAppearance control,
-                         unsigned long *foreground_color) {
+static int draw_control(void *state, cairo_t *cr, int width, int height,
+                        AppAppearance control, unsigned long *foreground_color) {
   Appearance *a = state;
-  if (!a->window || box.w <= 0 || box.h <= 0) {
-    return;
+  if (!a->window || width <= 0 || height <= 0) {
+    return 0;
   }
+  AppClip box = {0, 0, width, height};
   GtkStyleContext *context = gtk_widget_get_style_context(
       control.kind == AppNativeEntry ? a->entry : a->button);
   if (control.kind == AppNativeCheck) {
@@ -91,12 +91,6 @@ static void draw_control(void *state, Display *display, Drawable target, int wid
   } else if (control.kind == AppNativeFlatButton) {
     gtk_style_context_add_class(context, GTK_STYLE_CLASS_FLAT);
   }
-  cairo_surface_t *surface = cairo_xlib_surface_create(
-      display, target, DefaultVisual(display, DefaultScreen(display)), width, height);
-  cairo_t *cr = cairo_create(surface);
-  cairo_rectangle(cr, clip.x, clip.y, clip.w, clip.h);
-  cairo_clip(cr);
-  cairo_translate(cr, box.x, box.y);
   if (control.kind == AppNativeCheck || control.kind == AppNativeRadio) {
     paint_indicator(context, cr, control.kind, box.w, box.h);
   } else {
@@ -117,9 +111,8 @@ static void draw_control(void *state, Display *display, Drawable target, int wid
     unsigned long blue = (unsigned long)lround(255 * rgba.blue);
     *foreground_color = (red << 16) | (green << 8) | blue;
   }
-  cairo_destroy(cr);
-  cairo_surface_destroy(surface);
   gtk_style_context_restore(context);
+  return cairo_status(cr) == CAIRO_STATUS_SUCCESS;
 }
 
 static void metrics(GString *out, const char *name, GtkWidget *widget) {

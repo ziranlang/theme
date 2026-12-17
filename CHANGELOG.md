@@ -2,5 +2,8 @@
 
 ## Unreleased
 
+- Draw GTK native appearances into a caller-provided cairo context, so the
+  GPU renderer captures them as textures instead of painting X drawables.
+
 - Paint GTK checkbox and radio backgrounds and frames before their marks, keeping
   unchecked outlines and checked colors visible in light and dark themes.
