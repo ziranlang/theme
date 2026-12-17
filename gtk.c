@@ -57,6 +57,18 @@ static GtkStateFlags control_flags(unsigned state) {
   return flags;
 }
 
+static void paint_indicator(GtkStyleContext *context, cairo_t *cr, int kind, int width,
+                            int height) {
+  /* GTK renders the indicator mark separately from its CSS node's box. */
+  gtk_render_background(context, cr, 0, 0, width, height);
+  gtk_render_frame(context, cr, 0, 0, width, height);
+  if (kind == AppNativeCheck) {
+    gtk_render_check(context, cr, 0, 0, width, height);
+  } else {
+    gtk_render_option(context, cr, 0, 0, width, height);
+  }
+}
+
 static void draw_control(void *state, Display *display, Drawable target, int width,
                          int height, AppClip box, AppClip clip, AppAppearance control,
                          unsigned long *foreground_color) {
@@ -85,10 +97,8 @@ static void draw_control(void *state, Display *display, Drawable target, int wid
   cairo_rectangle(cr, clip.x, clip.y, clip.w, clip.h);
   cairo_clip(cr);
   cairo_translate(cr, box.x, box.y);
-  if (control.kind == AppNativeCheck) {
-    gtk_render_check(context, cr, 0, 0, box.w, box.h);
-  } else if (control.kind == AppNativeRadio) {
-    gtk_render_option(context, cr, 0, 0, box.w, box.h);
+  if (control.kind == AppNativeCheck || control.kind == AppNativeRadio) {
+    paint_indicator(context, cr, control.kind, box.w, box.h);
   } else {
     gtk_render_background(context, cr, 0, 0, box.w, box.h);
     gtk_render_frame(context, cr, 0, 0, box.w, box.h);

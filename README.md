@@ -25,6 +25,10 @@ field and never stores a platform object in guest code.
   radio indicators using the active toolkit styles. The shared controls expose
   GTK focus, disabled, hover and pressed states, with suggested and flat button
   variants. GTK initialization does not change numeric locale.
+  Indicator marks are painted over the toolkit's background and frame so empty
+  checkboxes and radio outlines remain visible. `python3 tests/check-indicators.py`
+  checks offscreen Cairo pixels in light/dark GTK styles without input injection
+  or window capture.
 * Android reads the system Material attributes, font scale, high-text-contrast
   and animator-scale settings. Android 14 and above use the Material 3 system
   primary, surface and container color pairs. Android 12 and 13 use the system
