@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Pin `host 48b66f11`.
+
 - Draw GTK native appearances into a caller-provided cairo context, so the
   GPU renderer captures them as textures instead of painting X drawables.
 
