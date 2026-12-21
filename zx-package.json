@@ -10,7 +10,7 @@
     }
   },
   "dependencies": {
-    "ziran/host": "ec1051685fbfb1158f6003b8e3409a65b3cb4306"
+    "ziran/host": "e2617ae85a78df952efb0d49e61475b65b8970bb"
   },
   "hosts": {
     "service": "service.json",
