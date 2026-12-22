@@ -20,7 +20,9 @@ field and never stores a platform object in guest code.
 icons in the accent color: GTK's link color, the browser's `LinkText`, the
 Windows accent (or its hot-track color) and Android's accent. The reader moves
 its lightness, keeping the hue, until it reaches 4.5:1 on the window, surfaces
-and fields.
+and fields. `accentInk` is the only optional field in a reply. Absent: the host
+predates this role, and the reader starts from `accent`. Any other missing or wrong
+field is a `protocol` error.
 
 * Linux uses GTK 3 settings and computed widget styles. It follows the configured
   GTK theme, named colors and font, XSettings changes, disabled animations and

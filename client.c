@@ -175,6 +175,10 @@ zx_value parse_system_theme(zx_value reply) {
       !object(metrics)) {
     return result(zxv_undefined(), "protocol");
   }
+  /* Absent: the host predates this role, and the ink starts from the accent. */
+  if (zxv_equal(property(colors, "accentInk"), zxv_undefined())) {
+    zxv_set(colors, zxv_string("accentInk"), property(colors, "accent"));
+  }
   const char *color_names[] = {
       "window",      "text",      "surface",   "surfaceContainer", "surfaceRaised",
       "surfaceText", "field",     "fieldText", "border",           "accent",
