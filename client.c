@@ -199,11 +199,40 @@ zx_value parse_system_theme(zx_value reply) {
   return result(theme, NULL);
 }
 
-zx_value read_system_theme(zx_value provider) {
+/* A count is all digits. Any other answer means that the host cannot count changes. */
+static int count(zx_value value) {
+  if (!zxv_is_string(value) || zxv_length(value) == 0) {
+    return 0;
+  }
+  for (double i = 0; i < zxv_length(value); i++) {
+    double code = zxv_char_code(value, i);
+    if (code < '0' || code > '9') {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+/* PREVIOUS keeps the last reply between calls. The host counts appearance changes,
+ * so an unchanged count needs no read, and an equal reply keeps the same object.
+ * A host that cannot count is read on every call. */
+zx_value read_system_theme(zx_value provider, zx_value previous) {
   if (!equal_text(zxv_typeof(provider), "function")) {
     zxv_throw(zxv_string("theme.readSystemTheme requires a provider"));
   }
+  /* Ask for the count first: a change during the read is seen on the next call. */
+  zx_value revision = zxv_call1(provider, zxv_string("{\"op\":\"revision\"}"));
+  if (count(revision) && zxv_equal(revision, property(previous, "revision"))) {
+    return property(previous, "result");
+  }
   zx_value reply = zxv_call1(provider, zxv_string("{\"op\":\"read\"}"));
-  return zxv_equal(reply, zxv_undefined()) ? result(zxv_undefined(), "unavailable")
-                                           : parse_system_theme(reply);
+  if (zxv_equal(reply, zxv_undefined())) {
+    return result(zxv_undefined(), "unavailable");
+  }
+  if (!zxv_equal(reply, property(previous, "reply"))) {
+    zxv_set(previous, zxv_string("result"), parse_system_theme(reply));
+    zxv_set(previous, zxv_string("reply"), reply);
+  }
+  zxv_set(previous, zxv_string("revision"), revision);
+  return property(previous, "result");
 }

@@ -1,21 +1,80 @@
 package com.ziran.modules;
 
+import android.app.Activity;
+import android.app.Application;
+import android.content.ComponentCallbacks;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.content.res.TypedArray;
+import android.database.ContentObserver;
 import android.graphics.Color;
 import android.os.Build;
+import android.os.Bundle;
 import android.provider.Settings;
 import android.view.ContextThemeWrapper;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONObject;
 
 /** Live system appearance, independent of the application's Material palette. */
 public final class SystemTheme {
     private static final int[] ENABLED = {android.R.attr.state_enabled};
+    private static final String CONTRAST = "high_text_contrast_enabled";
     private final Context application;
-    public SystemTheme(Context application) {
-        this.application = application;
+    /** Counts possible changes, so an app builds a theme only after one. */
+    private final AtomicInteger revision = new AtomicInteger();
+    /** Dark mode, font size and, from Android 12, the dynamic palette. */
+    private final ComponentCallbacks configuration = new ComponentCallbacks() {
+        @Override
+        public void onConfigurationChanged(Configuration config) {
+            revision.incrementAndGet();
+        }
+        @Override
+        public void onLowMemory() {
+        }
+    };
+    /** Contrast and animation settings, reported on a binder thread. */
+    private final ContentObserver settings = new ContentObserver(null) {
+        @Override
+        public void onChange(boolean self) {
+            revision.incrementAndGet();
+        }
+    };
+    /** An accent can change without an event while the app is in the background. */
+    private final Application.ActivityLifecycleCallbacks resumes =
+        new Application.ActivityLifecycleCallbacks() {
+            @Override
+            public void onActivityResumed(Activity activity) {
+                revision.incrementAndGet();
+            }
+            @Override
+            public void onActivityCreated(Activity activity, Bundle state) {
+            }
+            @Override
+            public void onActivityStarted(Activity activity) {
+            }
+            @Override
+            public void onActivityPaused(Activity activity) {
+            }
+            @Override
+            public void onActivityStopped(Activity activity) {
+            }
+            @Override
+            public void onActivitySaveInstanceState(Activity activity, Bundle state) {
+            }
+            @Override
+            public void onActivityDestroyed(Activity activity) {
+            }
+        };
+    public SystemTheme(Context context) {
+        application = context.getApplicationContext();
+        application.registerComponentCallbacks(configuration);
+        ((Application) application).registerActivityLifecycleCallbacks(resumes);
+        application.getContentResolver().registerContentObserver(
+            Settings.Secure.getUriFor(CONTRAST), false, settings);
+        application.getContentResolver().registerContentObserver(
+            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false,
+            settings);
     }
     private static String hex(int color) {
         return String.format(java.util.Locale.ROOT, "#%06x", color & 0xffffff);
@@ -47,6 +106,8 @@ public final class SystemTheme {
         return context.getResources().getColor(resource, context.getTheme());
     }
     public String call(String input) {
+        if ("{\"op\":\"revision\"}".equals(input))
+            return Integer.toString(revision.get());
         try {
             if (!"read".equals(new JSONObject(input).optString("op")))
                 return "{\"state\":\"error\",\"error\":\"protocol\"}";
@@ -137,8 +198,8 @@ public final class SystemTheme {
                                      .put("fieldPaddingX", 16)
                                      .put("fieldPaddingY", 12);
             // High text contrast is a secure system setting available to ordinary apps.
-            boolean contrast = Settings.Secure.getInt(application.getContentResolver(),
-                                   "high_text_contrast_enabled", 0)
+            boolean contrast =
+                Settings.Secure.getInt(application.getContentResolver(), CONTRAST, 0)
                 != 0;
             boolean reduced = Settings.Global.getFloat(application.getContentResolver(),
                                   Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
@@ -171,5 +232,8 @@ public final class SystemTheme {
         }
     }
     public void close() {
+        application.getContentResolver().unregisterContentObserver(settings);
+        ((Application) application).unregisterActivityLifecycleCallbacks(resumes);
+        application.unregisterComponentCallbacks(configuration);
     }
 }

@@ -16,6 +16,15 @@ light/dark appearance, high contrast and reduced motion. Colors are opaque sRGB
 hex values; sizes use the renderer's logical pixels. The reader validates every
 field and never stores a platform object in guest code.
 
+The provider answers two requests. `revision` returns a count of possible changes
+and costs almost nothing; `read` builds the whole theme. `readSystemTheme()` asks
+for the count and reads only when it moved, so an idle app never builds a theme.
+A count is all digits; any other answer means that the host predates `revision`,
+and then every call reads the theme.
+GTK and GSettings signals, Android configuration callbacks, settings observers and
+activity resumes, browser media queries and Windows broadcasts move the count.
+`python3 tests/check-changes.py` and `tests/changes.ts` check this.
+
 `accent` is a fill and `accentText` is drawn on it. `accentInk` is for text and
 icons in the accent color: GTK's link color, the browser's `LinkText`, the
 Windows accent (or its hot-track color) and Android's accent. The reader moves

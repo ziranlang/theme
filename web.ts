@@ -1,10 +1,36 @@
 // CSS system colors are read from a detached, hidden probe that has no app CSS.
-// Match-media values are read again for each request, including live changes.
+// Match-media values are read again for each read request.
 export function prepare() {
   const probe = document.createElement("div");
   probe.style.cssText =
     "all:initial;position:fixed;visibility:hidden;pointer-events:none;contain:strict;font:menu";
   document.documentElement.appendChild(probe);
+  // The browser reports each change, so an app reads the colors only after one.
+  // A page shown again counts too: settings without an event may have changed.
+  let revision = 0;
+  const listening = new AbortController();
+  const changed = () => {
+    revision++;
+  };
+  const queries = [
+    "(prefers-color-scheme: dark)",
+    "(forced-colors: active)",
+    "(prefers-contrast: more)",
+    "(prefers-reduced-motion: reduce)",
+    "(pointer: coarse)"
+  ].map((query) => matchMedia(query));
+  for (const query of queries) {
+    query.addEventListener("change", changed, { signal: listening.signal });
+  }
+  document.addEventListener("visibilitychange", changed, { signal: listening.signal });
+  // A same-origin embedder may explicitly select a scheme for the app.
+  // Chromium keeps the OS media query unchanged in same-origin frames.
+  function embedderScheme(): string {
+    const frame = window.frameElement;
+    return frame ? getComputedStyle(frame).colorScheme : "normal";
+  }
+  // An embedder's scheme change has no event, so each count request compares it.
+  let embedder = embedderScheme();
   function rgb(value: string): string {
     const match =
       /^rgba?\(\s*(\d+(?:\.\d+)?)\s*[, ]\s*(\d+(?:\.\d+)?)\s*[, ]\s*(\d+(?:\.\d+)?)/.exec(
@@ -32,13 +58,19 @@ export function prepare() {
   return {
     call: (input: string): string => {
       try {
-        if (JSON.parse(input)?.op !== "read") {
+        const op = JSON.parse(input)?.op;
+        if (op === "revision") {
+          const now = embedderScheme();
+          if (now !== embedder) {
+            embedder = now;
+            revision++;
+          }
+          return String(revision);
+        }
+        if (op !== "read") {
           return '{"state":"error","error":"protocol"}';
         }
-        // A same-origin embedder may explicitly select a scheme for the app.
-        // Chromium keeps the OS media query unchanged in same-origin frames.
-        const frame = window.frameElement;
-        const scheme = frame ? getComputedStyle(frame).colorScheme : "normal";
+        const scheme = embedderScheme();
         const dark =
           scheme === "dark" ||
           (scheme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
@@ -99,6 +131,9 @@ export function prepare() {
         return '{"state":"error","error":"unavailable"}';
       }
     },
-    dispose: () => probe.remove()
+    dispose: () => {
+      listening.abort();
+      probe.remove();
+    }
   };
 }

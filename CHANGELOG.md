@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Apps read the system theme only after it changes, instead of four times a second.
+
 - Add `accentInk`, a readable accent color for text and icons.
 
 - Pin `host 48b66f11`.

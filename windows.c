@@ -196,16 +196,52 @@ static ZxValue read_theme(ZxRuntime *r) {
   return zx_utf8(r, out.text);
 }
 
+/* Windows broadcasts appearance changes to top-level windows only, so a hidden one
+   counts them. */
+static unsigned revision;
+
+static LRESULT CALLBACK watch_changes(HWND window, UINT message, WPARAM w, LPARAM l) {
+  if (message == WM_SETTINGCHANGE || message == WM_THEMECHANGED ||
+      message == WM_SYSCOLORCHANGE || message == WM_DWMCOLORIZATIONCOLORCHANGED) {
+    revision++;
+  }
+  return DefWindowProcW(window, message, w, l);
+}
+
+static ZxValue read_revision(ZxRuntime *r, HWND watcher) {
+  MSG message;
+  while (PeekMessageW(&message, watcher, 0, 0, PM_REMOVE)) {
+    DispatchMessageW(&message);
+  }
+  char text[16];
+  snprintf(text, sizeof text, "%u", revision);
+  return zx_utf8(r, text);
+}
+
 static ZxValue call(ZxRuntime *r, void *state, ZxValue request) {
-  (void)state;
   char *text = zx_to_utf8(r, request);
-  int valid = text && !strcmp(text, "{\"op\":\"read\"}");
+  int read = text && !strcmp(text, "{\"op\":\"read\"}");
+  int changes = text && !strcmp(text, "{\"op\":\"revision\"}");
   free(text);
-  return valid ? read_theme(r)
-               : zx_utf8(r, "{\"state\":\"error\",\"error\":\"protocol\"}");
+  return read      ? read_theme(r)
+         : changes ? read_revision(r, state)
+                   : zx_utf8(r, "{\"state\":\"error\",\"error\":\"protocol\"}");
+}
+
+static void dispose(void *state) {
+  DestroyWindow(state);
 }
 
 void zx_theme_prepare(ZxRuntime *r, void *platform) {
   (void)platform;
-  zx_register_service(r, "theme", call, NULL, NULL);
+  WNDCLASSW class = {.lpfnWndProc = watch_changes,
+                     .hInstance = GetModuleHandleW(NULL),
+                     .lpszClassName = L"ZiranAppearance"};
+  RegisterClassW(&class);
+  HWND watcher = CreateWindowExW(WS_EX_TOOLWINDOW, class.lpszClassName, L"", WS_POPUP,
+                                 0, 0, 0, 0, NULL, NULL, class.hInstance, NULL);
+  if (!watcher) {
+    zx_error("cannot watch the system appearance");
+  }
+  zx_register_service(r, "theme", call, watcher, dispose);
 }

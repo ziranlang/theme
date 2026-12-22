@@ -5,6 +5,7 @@
 #include <gtk/gtk.h>
 #include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 /* Embedded UI hosts such as LÖVE paint their own controls. They still read
@@ -18,6 +19,7 @@ typedef struct {
   GSettings *interface;
   GtkSettings *settings;
   gboolean override, saved_dark;
+  unsigned revision;
 } Appearance;
 
 static GtkStyleContext *indicator(GtkWidget *widget, const char *name) {
@@ -204,6 +206,33 @@ static void settings_changed(GtkSettings *settings, GParamSpec *property,
   }
 }
 
+/* Every GTK setting counts: theme, fonts, text scale, animations and contrast. */
+static void appearance_changed(GObject *settings, GParamSpec *property, gpointer data) {
+  (void)settings;
+  (void)property;
+  ((Appearance *)data)->revision++;
+}
+
+static void scheme_changed(GSettings *settings, const char *key, gpointer data) {
+  (void)settings;
+  (void)key;
+  ((Appearance *)data)->revision++;
+}
+
+/* GLib reports a change only while its main context runs. */
+static void deliver_changes(void) {
+  for (int i = 0; i < 32 && g_main_context_pending(NULL); i++) {
+    g_main_context_iteration(NULL, FALSE);
+  }
+}
+
+static ZxValue read_revision(ZxRuntime *r, Appearance *a) {
+  deliver_changes();
+  char text[16];
+  snprintf(text, sizeof text, "%u", a->revision);
+  return zx_utf8(r, text);
+}
+
 static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
   if (!a->window) {
     gtk_disable_setlocale();
@@ -215,6 +244,7 @@ static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
                      G_CALLBACK(settings_changed), a);
     g_signal_connect(a->settings, "notify::gtk-application-prefer-dark-theme",
                      G_CALLBACK(settings_changed), a);
+    g_signal_connect(a->settings, "notify", G_CALLBACK(appearance_changed), a);
     a->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     a->button = gtk_button_new();
     a->entry = gtk_entry_new();
@@ -236,13 +266,13 @@ static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
     if (schema) {
       if (g_settings_schema_has_key(schema, "color-scheme")) {
         a->interface = g_settings_new_full(schema, NULL, NULL);
+        g_signal_connect(a->interface, "changed::color-scheme",
+                         G_CALLBACK(scheme_changed), a);
       }
       g_settings_schema_unref(schema);
     }
   }
-  for (int i = 0; i < 32 && g_main_context_pending(NULL); i++) {
-    g_main_context_iteration(NULL, FALSE);
-  }
+  deliver_changes();
   GtkSettings *settings = a->settings;
   // GTK_THEME is the user's explicit toolkit override. Otherwise honor GNOME's
   // appearance preference, including on desktops that also publish XSettings.
@@ -360,10 +390,12 @@ static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
 
 static ZxValue call(ZxRuntime *r, void *state, ZxValue request) {
   char *text = zx_to_utf8(r, request);
-  gboolean valid = text && !strcmp(text, "{\"op\":\"read\"}");
+  gboolean read = text && !strcmp(text, "{\"op\":\"read\"}");
+  gboolean revision = text && !strcmp(text, "{\"op\":\"revision\"}");
   g_free(text);
-  return valid ? read_theme(r, state)
-               : zx_utf8(r, "{\"state\":\"error\",\"error\":\"protocol\"}");
+  return read       ? read_theme(r, state)
+         : revision ? read_revision(r, state)
+                    : zx_utf8(r, "{\"state\":\"error\",\"error\":\"protocol\"}");
 }
 
 static void dispose(void *state) {
@@ -378,6 +410,9 @@ static void dispose(void *state) {
   g_clear_object(&a->radio);
   if (a->window) {
     gtk_widget_destroy(a->window);
+  }
+  if (a->interface) {
+    g_signal_handlers_disconnect_by_data(a->interface, a);
   }
   g_clear_object(&a->interface);
   g_free(a);
