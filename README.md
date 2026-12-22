@@ -11,10 +11,16 @@ only supplies the platform appearance data. No native or Wasm reader provider
 is required.
 
 The shared contract includes the actual window, text, control, field, border,
-accent and selection color pairs, disabled text, font family/size/weight,
+accent and selection color pairs, accent-colored text, disabled text, font family/size/weight,
 light/dark appearance, high contrast and reduced motion. Colors are opaque sRGB
 hex values; sizes use the renderer's logical pixels. The reader validates every
 field and never stores a platform object in guest code.
+
+`accent` is a fill and `accentText` is drawn on it. `accentInk` is for text and
+icons in the accent color: GTK's link color, the browser's `LinkText`, the
+Windows accent (or its hot-track color) and Android's accent. The reader moves
+its lightness, keeping the hue, until it reaches 4.5:1 on the window, surfaces
+and fields.
 
 * Linux uses GTK 3 settings and computed widget styles. It follows the configured
   GTK theme, named colors and font, XSettings changes, disabled animations and

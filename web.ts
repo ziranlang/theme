@@ -59,6 +59,7 @@ export function prepare() {
           border: color("ButtonBorder"),
           accent: color("Highlight"),
           accentText: color("HighlightText"),
+          accentInk: color("LinkText"),
           selection: color("Highlight"),
           selectionText: color("HighlightText"),
           disabledText: color("GrayText")

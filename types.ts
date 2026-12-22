@@ -10,7 +10,13 @@ export interface SystemColors {
   fieldText: string;
   border: string;
   accent: string;
+  /** Text and icons drawn on the accent. */
   accentText: string;
+  /**
+   * Accent-colored text and icons drawn on the window, surfaces and fields, at
+   * least 4.5:1 there. Themes built by hand may omit it to use `accent`.
+   */
+  accentInk?: string;
   selection: string;
   selectionText: string;
   disabledText: string;

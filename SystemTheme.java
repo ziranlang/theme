@@ -122,6 +122,7 @@ public final class SystemTheme {
                     .put("border", hex(outline))
                     .put("accent", hex(accent))
                     .put("accentText", hex(accentText))
+                    .put("accentInk", hex(accent))
                     .put("selection", hex(selection))
                     .put("selectionText", hex(selectionText))
                     .put("disabledText",

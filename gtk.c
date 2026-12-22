@@ -289,6 +289,8 @@ static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
             sample_color(a->entry, GTK_STATE_FLAG_SELECTED, field, FALSE));
   GdkRGBA selected_text = named(a->entry, "theme_selected_fg_color",
                                 foreground(a->entry, GTK_STATE_FLAG_SELECTED));
+  // GTK draws link text in its own color; the selection fill is too dim for text.
+  GdkRGBA link = foreground(a->window, GTK_STATE_FLAG_LINK);
   GdkRGBA border = named(a->entry, "borders",
                          sample_color(a->entry, GTK_STATE_FLAG_NORMAL, field, TRUE));
   PangoFontDescription *description = pango_font_description_from_string(font);
@@ -338,6 +340,7 @@ static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
   color(out, "border", border, window, 1);
   color(out, "accent", selected, window, 1);
   color(out, "accentText", selected_text, selected, 1);
+  color(out, "accentInk", link, window, 1);
   color(out, "selection", selected, window, 1);
   color(out, "selectionText", selected_text, selected, 1);
   color(out, "disabledText", foreground(a->button, GTK_STATE_FLAG_INSENSITIVE), window,

@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stddef.h>
 #include <ziran_value.h>
 
@@ -40,6 +41,90 @@ static int color(zx_value value) {
     }
   }
   return 1;
+}
+
+static int hex_digit(double code) {
+  return (int)(code <= '9' ? code - '0' : (code >= 'a' ? code - 'a' : code - 'A') + 10);
+}
+
+static void channels(zx_value value, double *out) {
+  for (int i = 0; i < 3; i++) {
+    out[i] = (hex_digit(zxv_char_code(value, 1 + i * 2)) * 16 +
+              hex_digit(zxv_char_code(value, 2 + i * 2))) /
+             255.0;
+  }
+}
+
+static double luminance(const double *rgb) {
+  const double weights[] = {0.2126, 0.7152, 0.0722};
+  double sum = 0;
+  for (int i = 0; i < 3; i++) {
+    double c = rgb[i];
+    sum += weights[i] * (c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4));
+  }
+  return sum;
+}
+
+static double contrast(double a, double b) {
+  return a > b ? (a + 0.05) / (b + 0.05) : (b + 0.05) / (a + 0.05);
+}
+
+/* The hue and HSL saturation of rgb at another lightness, in whole 8-bit steps. */
+static void relight(const double *rgb, double lightness, double *out) {
+  double high = fmax(rgb[0], fmax(rgb[1], rgb[2]));
+  double low = fmin(rgb[0], fmin(rgb[1], rgb[2]));
+  double old = 1 - fabs(high + low - 1);
+  double scale = old > 0 ? (1 - fabs(2 * lightness - 1)) / old : 0;
+  for (int i = 0; i < 3; i++) {
+    double c = lightness + (rgb[i] - (high + low) / 2) * scale;
+    out[i] = round(255 * fmin(1, fmax(0, c))) / 255;
+  }
+}
+
+static zx_value hex_color(const double *rgb) {
+  const char *digits = "0123456789abcdef";
+  zx_value value = zxv_string("#");
+  for (int i = 0; i < 3; i++) {
+    int c = (int)round(rgb[i] * 255);
+    value = zxv_concat(value, zxv_char(digits[c / 16]));
+    value = zxv_concat(value, zxv_char(digits[c % 16]));
+  }
+  return value;
+}
+
+/* Move the ink's lightness, keeping its hue, by the least amount that reads at
+ * 4.5:1 on every background. A palette without such a color uses its text. */
+static zx_value readable_ink(zx_value colors) {
+  const char *names[] = {"window", "surface", "surfaceContainer", "surfaceRaised",
+                         "field"};
+
+  enum { COUNT = sizeof names / sizeof *names };
+
+  double backgrounds[COUNT], ink[3], next[3];
+  for (int i = 0; i < COUNT; i++) {
+    channels(property(colors, names[i]), next);
+    backgrounds[i] = luminance(next);
+  }
+  channels(property(colors, "accentInk"), ink);
+  double middle =
+      (fmax(ink[0], fmax(ink[1], ink[2])) + fmin(ink[0], fmin(ink[1], ink[2]))) / 2;
+  for (int step = 0; step <= 200; step++) {
+    for (int direction = -1; direction <= 1; direction += 2) {
+      double lightness = middle + direction * step / 200.0;
+      if (lightness < 0 || lightness > 1) {
+        continue;
+      }
+      relight(ink, lightness, next);
+      double least = 21;
+      for (int i = 0; i < COUNT; i++) {
+        least = fmin(least, contrast(luminance(next), backgrounds[i]));
+      }
+      if (least >= 4.5) {
+        return hex_color(next);
+      }
+    }
+  }
+  return property(colors, "text");
 }
 
 static int range(zx_value value, double minimum, double maximum) {
@@ -91,9 +176,9 @@ zx_value parse_system_theme(zx_value reply) {
     return result(zxv_undefined(), "protocol");
   }
   const char *color_names[] = {
-      "window",      "text",      "surface",       "surfaceContainer", "surfaceRaised",
-      "surfaceText", "field",     "fieldText",     "border",           "accent",
-      "accentText",  "selection", "selectionText", "disabledText"};
+      "window",      "text",      "surface",   "surfaceContainer", "surfaceRaised",
+      "surfaceText", "field",     "fieldText", "border",           "accent",
+      "accentText",  "accentInk", "selection", "selectionText",    "disabledText"};
   for (size_t i = 0; i < sizeof color_names / sizeof *color_names; i++) {
     if (!color(property(colors, color_names[i]))) {
       return result(zxv_undefined(), "protocol");
@@ -106,6 +191,7 @@ zx_value parse_system_theme(zx_value reply) {
       return result(zxv_undefined(), "protocol");
     }
   }
+  zxv_set(colors, zxv_string("accentInk"), readable_ink(colors));
   return result(theme, NULL);
 }
 

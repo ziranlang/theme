@@ -179,6 +179,9 @@ static ZxValue read_theme(ZxRuntime *r) {
   reply_append(&out, ",");
   reply_color(&out, "accentText", GetSysColor(COLOR_HIGHLIGHTTEXT));
   reply_append(&out, ",");
+  reply_color(&out, "accentInk",
+              accented ? (COLORREF)(accent & 0xffffff) : GetSysColor(COLOR_HOTLIGHT));
+  reply_append(&out, ",");
   reply_color(&out, "selection", GetSysColor(COLOR_HIGHLIGHT));
   reply_append(&out, ",");
   reply_color(&out, "selectionText", GetSysColor(COLOR_HIGHLIGHTTEXT));
