@@ -236,3 +236,9 @@ zx_value read_system_theme(zx_value provider, zx_value previous) {
   zxv_set(previous, zxv_string("revision"), revision);
   return property(previous, "result");
 }
+
+/* Whether a change of the system theme wakes the window. */
+zx_value system_theme_wakes(zx_value provider) {
+  return zxv_boolean(
+      equal_text(zxv_call1(provider, zxv_string("{\"op\":\"wakes\"}")), "1"));
+}

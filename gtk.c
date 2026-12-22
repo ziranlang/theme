@@ -2,6 +2,7 @@
 #include "platform/x11/appearance.h"
 #include "ui/css/css.h"
 #include <cairo.h>
+#include <gdk/gdkx.h>
 #include <gtk/gtk.h>
 #include <math.h>
 #include <stdint.h>
@@ -20,6 +21,9 @@ typedef struct {
   GtkSettings *settings;
   gboolean override, saved_dark;
   unsigned revision;
+  /* Delivers the desktop's settings. Its descriptor wakes the window. */
+  GMainContext *context;
+  gboolean woken;
 } Appearance;
 
 static GtkStyleContext *indicator(GtkWidget *widget, const char *name) {
@@ -219,15 +223,50 @@ static void scheme_changed(GSettings *settings, const char *key, gpointer data) 
   ((Appearance *)data)->revision++;
 }
 
-/* GLib reports a change only while its main context runs. */
-static void deliver_changes(void) {
-  for (int i = 0; i < 32 && g_main_context_pending(NULL); i++) {
-    g_main_context_iteration(NULL, FALSE);
+static void deliver(GMainContext *context) {
+  for (int i = 0; i < 32 && g_main_context_pending(context); i++) {
+    g_main_context_iteration(context, FALSE);
   }
 }
 
+/* GLib reports a change only while its main contexts run. */
+static void deliver_changes(Appearance *a) {
+  deliver(NULL);
+  if (a->context) {
+    deliver(a->context);
+  }
+}
+
+/* The X connection brings GTK's settings and the context the desktop's. */
+static gboolean wake_on_changes(ZxRuntime *r, Appearance *a) {
+  if (a->woken || !a->window || !r->wake) {
+    return a->woken;
+  }
+  GdkDisplay *display = gtk_widget_get_display(a->window);
+  if (!GDK_IS_X11_DISPLAY(display) ||
+      r->wake(r, ConnectionNumber(GDK_DISPLAY_XDISPLAY(display)), 1)) {
+    return FALSE;
+  }
+  a->woken = TRUE;
+  GPollFD polled[4];
+  int priority, timeout, count = 0;
+  if (a->context && g_main_context_acquire(a->context)) {
+    g_main_context_prepare(a->context, &priority);
+    count = g_main_context_query(a->context, priority, &timeout, polled, 4);
+    g_main_context_release(a->context);
+  }
+  for (int i = 0; i < MIN(count, 4); i++) {
+    a->woken = r->wake(r, polled[i].fd, 1) == 0 && a->woken;
+  }
+  return a->woken;
+}
+
+static ZxValue read_wakes(ZxRuntime *r, Appearance *a) {
+  return zx_utf8(r, wake_on_changes(r, a) ? "1" : "0");
+}
+
 static ZxValue read_revision(ZxRuntime *r, Appearance *a) {
-  deliver_changes();
+  deliver_changes(a);
   char text[16];
   snprintf(text, sizeof text, "%u", a->revision);
   return zx_utf8(r, text);
@@ -265,14 +304,18 @@ static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
                                      : NULL;
     if (schema) {
       if (g_settings_schema_has_key(schema, "color-scheme")) {
+        a->context =
+            g_main_context_new_with_flags(G_MAIN_CONTEXT_FLAGS_OWNERLESS_POLLING);
+        g_main_context_push_thread_default(a->context);
         a->interface = g_settings_new_full(schema, NULL, NULL);
+        g_main_context_pop_thread_default(a->context);
         g_signal_connect(a->interface, "changed::color-scheme",
                          G_CALLBACK(scheme_changed), a);
       }
       g_settings_schema_unref(schema);
     }
   }
-  deliver_changes();
+  deliver_changes(a);
   GtkSettings *settings = a->settings;
   // GTK_THEME is the user's explicit toolkit override. Otherwise honor GNOME's
   // appearance preference, including on desktops that also publish XSettings.
@@ -392,9 +435,11 @@ static ZxValue call(ZxRuntime *r, void *state, ZxValue request) {
   char *text = zx_to_utf8(r, request);
   gboolean read = text && !strcmp(text, "{\"op\":\"read\"}");
   gboolean revision = text && !strcmp(text, "{\"op\":\"revision\"}");
+  gboolean wakes = text && !strcmp(text, "{\"op\":\"wakes\"}");
   g_free(text);
   return read       ? read_theme(r, state)
          : revision ? read_revision(r, state)
+         : wakes    ? read_wakes(r, state)
                     : zx_utf8(r, "{\"state\":\"error\",\"error\":\"protocol\"}");
 }
 
@@ -415,6 +460,7 @@ static void dispose(void *state) {
     g_signal_handlers_disconnect_by_data(a->interface, a);
   }
   g_clear_object(&a->interface);
+  g_clear_pointer(&a->context, g_main_context_unref);
   g_free(a);
 }
 

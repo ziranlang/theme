@@ -3,7 +3,7 @@
 #include <assert.h>
 
 static unsigned count(Appearance *a) {
-  deliver_changes();
+  deliver_changes(a);
   return a->revision;
 }
 

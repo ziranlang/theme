@@ -13,6 +13,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.ContextThemeWrapper;
+import com.ziran.app.ZxActivity;
+import java.lang.ref.WeakReference;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONObject;
 
@@ -23,11 +25,13 @@ public final class SystemTheme {
     private final Context application;
     /** Counts possible changes, so an app builds a theme only after one. */
     private final AtomicInteger revision = new AtomicInteger();
+    /** The window that sleeps until a change. */
+    private volatile WeakReference<Activity> screen = new WeakReference<>(null);
     /** Dark mode, font size and, from Android 12, the dynamic palette. */
     private final ComponentCallbacks configuration = new ComponentCallbacks() {
         @Override
         public void onConfigurationChanged(Configuration config) {
-            revision.incrementAndGet();
+            changed();
         }
         @Override
         public void onLowMemory() {
@@ -37,7 +41,7 @@ public final class SystemTheme {
     private final ContentObserver settings = new ContentObserver(null) {
         @Override
         public void onChange(boolean self) {
-            revision.incrementAndGet();
+            changed();
         }
     };
     /** An accent can change without an event while the app is in the background. */
@@ -45,7 +49,7 @@ public final class SystemTheme {
         new Application.ActivityLifecycleCallbacks() {
             @Override
             public void onActivityResumed(Activity activity) {
-                revision.incrementAndGet();
+                changed();
             }
             @Override
             public void onActivityCreated(Activity activity, Bundle state) {
@@ -68,6 +72,8 @@ public final class SystemTheme {
         };
     public SystemTheme(Context context) {
         application = context.getApplicationContext();
+        if (context instanceof Activity)
+            screen = new WeakReference<>((Activity) context);
         application.registerComponentCallbacks(configuration);
         ((Application) application).registerActivityLifecycleCallbacks(resumes);
         application.getContentResolver().registerContentObserver(
@@ -75,6 +81,12 @@ public final class SystemTheme {
         application.getContentResolver().registerContentObserver(
             Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false,
             settings);
+    }
+    private void changed() {
+        revision.incrementAndGet();
+        Activity window = screen.get();
+        if (window instanceof ZxActivity)
+            window.runOnUiThread(((ZxActivity) window)::requestFrame);
     }
     private static String hex(int color) {
         return String.format(java.util.Locale.ROOT, "#%06x", color & 0xffffff);
@@ -108,6 +120,8 @@ public final class SystemTheme {
     public String call(String input) {
         if ("{\"op\":\"revision\"}".equals(input))
             return Integer.toString(revision.get());
+        if ("{\"op\":\"wakes\"}".equals(input))
+            return screen.get() instanceof ZxActivity ? "1" : "0";
         try {
             if (!"read".equals(new JSONObject(input).optString("op")))
                 return "{\"state\":\"error\",\"error\":\"protocol\"}";

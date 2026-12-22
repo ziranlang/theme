@@ -23,6 +23,8 @@ A count is all digits; any other answer means that the host predates `revision`,
 and then every call reads the theme.
 GTK and GSettings signals, Android configuration callbacks, settings observers and
 activity resumes, browser media queries and Windows broadcasts move the count.
+On Linux and Android a change also wakes the window; `systemThemeWakes()` tells
+whether it does. An app with `systemTheme()` from `ziran/mui` sleeps until its `due()`.
 `python3 tests/check-changes.py` and `tests/changes.ts` check this.
 
 `accent` is a fill and `accentText` is drawn on it. `accentInk` is for text and

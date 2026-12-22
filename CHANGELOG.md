@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Apps read the system theme only after it changes, instead of four times a second.
+- A changed system theme wakes a sleeping window on Linux and Android.
 
 - Add `accentInk`, a readable accent color for text and icons.
 
