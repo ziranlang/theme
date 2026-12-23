@@ -11,7 +11,7 @@ static cairo_surface_t *canvas(int width, int height) {
   cairo_surface_t *surface =
       cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
   cairo_t *cr = cairo_create(surface);
-  gtk_render_background(gtk_widget_get_style_context(look.window), cr, 0, 0, width,
+  gtk_render_background(gtk_widget_get_style_context(look.own.window), cr, 0, 0, width,
                         height);
   cairo_destroy(cr);
   return surface;
@@ -76,7 +76,7 @@ static void compare(cairo_surface_t *a, cairo_surface_t *b, const char *name,
 
 static void check_switch(const char *theme, int on, int enabled) {
   GtkRequisition size;
-  gtk_widget_get_preferred_size(look.toggle, NULL, &size);
+  gtk_widget_get_preferred_size(look.own.toggle, NULL, &size);
   GtkWidget *toggle = gtk_switch_new();
   gtk_switch_set_active(GTK_SWITCH(toggle), on);
   gtk_widget_set_sensitive(toggle, enabled);
@@ -148,7 +148,8 @@ static void check_button(const char *theme, unsigned kind, const char *class,
 /* An app makes a button as large as its text and the metrics that it's told. */
 static void check_button_size(const char *theme, const char *text, const char *class) {
   GString *told = g_string_new(NULL);
-  metrics(told, "button", look.button, gtk_bin_get_child(GTK_BIN(look.button)), 0);
+  metrics(told, "button", look.own.button, gtk_bin_get_child(GTK_BIN(look.own.button)),
+          0);
   int least, side, end, text_width, width, height;
   assert(sscanf(told->str,
                 "\"buttonHeight\":%d,\"buttonPaddingX\":%d,\"buttonPaddingY\":%d",
@@ -172,10 +173,49 @@ static void check_button_size(const char *theme, const char *text, const char *c
   gtk_widget_destroy(window);
 }
 
+static cairo_surface_t *control(unsigned kind, unsigned state) {
+  enum { WIDTH = 50, HEIGHT = 26 };
+
+  cairo_surface_t *surface =
+      cairo_image_surface_create(CAIRO_FORMAT_ARGB32, WIDTH, HEIGHT);
+  part_at(surface, kind, state, 0, 0, WIDTH, HEIGHT);
+  return surface;
+}
+
+/* A dark page on a light desktop shows what a dark desktop does, and the reverse. */
+static void check_schemes(const char *theme) {
+  if (strcmp(theme, "Adwaita")) {
+    return;
+  }
+  g_unsetenv("GTK_THEME");
+  const unsigned states[] = {CSS_ENABLED, CSS_ENABLED | CSS_CHECKED, CSS_DISABLED,
+                             CSS_ENABLED | CSS_HOVER, CSS_ENABLED | CSS_FOCUS};
+  cairo_surface_t *asked[2][AppNativeProgressFill + 1][5];
+  for (int pass = 0; pass < 4; pass++) {
+    int dark = pass & 1;
+    g_object_set(gtk_settings_get_default(), "gtk-theme-name", "Adwaita",
+                 "gtk-application-prefer-dark-theme", dark, NULL);
+    settings_changed(NULL, NULL, &look);
+    assert(is_dark(look.own.window) == dark);
+    for (unsigned kind = AppNativeButton; kind <= AppNativeProgressFill; kind++) {
+      for (int i = 0; i < 5; i++) {
+        if (pass < 2) {
+          asked[!dark][kind][i] =
+              control(kind, states[i] | (dark ? APP_SCHEME_LIGHT : APP_SCHEME_DARK));
+          continue;
+        }
+        char name[64];
+        snprintf(name, sizeof name, "%s-page-%u-%d", dark ? "dark" : "light", kind, i);
+        compare(control(kind, states[i]), asked[dark][kind][i], name, theme, 0);
+      }
+    }
+  }
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2 && gtk_init_check(NULL, NULL));
   setvbuf(stdout, NULL, _IOLBF, 0);
-  create_widgets(&look);
+  create_widgets(&look.own, NULL);
   for (int enabled = 0; enabled < 2; enabled++) {
     check_switch(argv[1], 0, enabled);
     check_switch(argv[1], 1, enabled);
@@ -189,7 +229,9 @@ int main(int argc, char **argv) {
   check_button_size(argv[1], "Button", NULL);
   check_button_size(argv[1], "Suggested", GTK_STYLE_CLASS_SUGGESTED_ACTION);
   check_button_size(argv[1], "Flat text", GTK_STYLE_CLASS_FLAT);
-  dispose_widgets(&look);
+  check_schemes(argv[1]);
+  dispose_widgets(&look.own);
+  dispose_widgets(&look.opposite);
   assert(!faults);
   puts("PASS controls look like GTK's own");
   return 0;

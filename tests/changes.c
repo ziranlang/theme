@@ -31,7 +31,7 @@ int main(int argc, char **argv) {
   int seconds = argc > 1 ? atoi(argv[1]) : 30;
   Appearance *a = g_new0(Appearance, 1);
   read_theme(NULL, a);
-  assert(a->window);
+  assert(a->own.window);
   read_theme(NULL, a);
   unsigned before = settle(a);
   for (int i = 0; i < seconds * 4; i++) {

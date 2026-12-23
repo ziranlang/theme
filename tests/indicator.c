@@ -50,8 +50,8 @@ int main(void) {
   GtkWidget *check_widget = gtk_check_button_new();
   GtkWidget *radio_widget = gtk_radio_button_new(NULL);
   GtkStyleContext *contexts[] = {
-      part(gtk_widget_get_style_context(check_widget), "check"),
-      part(gtk_widget_get_style_context(radio_widget), "radio")};
+      part(gtk_widget_get_style_context(check_widget), "check", NULL),
+      part(gtk_widget_get_style_context(radio_widget), "radio", NULL)};
   int kinds[] = {AppNativeCheck, AppNativeRadio};
   for (int i = 0; i < 2; i++) {
     check(contexts[i], kinds[i], CSS_ENABLED);

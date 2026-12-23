@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- GTK draws its controls dark in a dark app on a light desktop, and light in the reverse case; this needs the next Ziran.
 - A button is as wide as GTK's: its text gets the room that the theme gives a button with a text.
 - GTK draws switches, sliders, progress bars and destructive buttons, and tells the size of its switch and the color of a placeholder.
 - Text and field sizes fit a window that follows the display's scale, and GTK's ticks are sharp there.
