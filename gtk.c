@@ -13,6 +13,8 @@
    GTK settings, but only the X11 view renderer owns these paint hooks. */
 __attribute__((weak)) void x11_appearance_host(X11AppearanceDraw draw, void *state);
 __attribute__((weak)) void x11_appearance_changed(void);
+/* The window enlarges its whole layout by this, the desktop's text scale included. */
+__attribute__((weak)) double platform_display_scale(void);
 
 typedef struct {
   GtkWidget *window, *button, *entry;
@@ -89,6 +91,10 @@ static int draw_control(void *state, cairo_t *cr, int width, int height,
   } else if (control.kind == AppNativeRadio) {
     context = a->radio;
   }
+  /* GTK's own pictures, such as the tick, come in several sizes. */
+  double across = 1, down = 0;
+  cairo_user_to_device_distance(cr, &across, &down);
+  gtk_style_context_set_scale(context, MAX(1, (int)lround(across)));
   GtkStateFlags flags = control_flags(control.state);
   gtk_style_context_save(context);
   gtk_style_context_set_state(context, flags);
@@ -121,7 +127,34 @@ static int draw_control(void *state, cairo_t *cr, int width, int height,
   return cairo_status(cr) == CAIRO_STATUS_SUCCESS;
 }
 
-static void metrics(GString *out, const char *name, GtkWidget *widget) {
+static int text_height(PangoContext *context) {
+  PangoFontMetrics *metrics =
+      pango_context_get_metrics(context, pango_context_get_font_description(context),
+                                pango_context_get_language(context));
+  int height = PANGO_PIXELS(pango_font_metrics_get_ascent(metrics) +
+                            pango_font_metrics_get_descent(metrics));
+  pango_font_metrics_unref(metrics);
+  return height;
+}
+
+/* How much taller the desktop's text scale makes a field than text of PIXELS does. */
+static int field_excess(GtkWidget *field, double pixels) {
+  int least = 0;
+  gtk_style_context_get(gtk_widget_get_style_context(field), GTK_STATE_FLAG_NORMAL,
+                        "min-height", &least, NULL);
+  int height = text_height(gtk_widget_get_pango_context(field));
+  PangoContext *context = gtk_widget_create_pango_context(field);
+  PangoFontDescription *font =
+      pango_font_description_copy(pango_context_get_font_description(context));
+  pango_font_description_set_absolute_size(font, pixels * PANGO_SCALE);
+  pango_context_set_font_description(context, font);
+  int unscaled = text_height(context);
+  pango_font_description_free(font);
+  g_object_unref(context);
+  return MAX(height, least) - MAX(unscaled, least);
+}
+
+static void metrics(GString *out, const char *name, GtkWidget *widget, int excess) {
   GtkStyleContext *context = gtk_widget_get_style_context(widget);
   GtkBorder padding, border;
   int height = 0;
@@ -129,7 +162,7 @@ static void metrics(GString *out, const char *name, GtkWidget *widget) {
   gtk_style_context_get_padding(context, GTK_STATE_FLAG_NORMAL, &padding);
   gtk_style_context_get_border(context, GTK_STATE_FLAG_NORMAL, &border);
   g_string_append_printf(out, "\"%sHeight\":%d,\"%sPaddingX\":%d,\"%sPaddingY\":%d",
-                         name, CLAMP(height, 1, 255), name,
+                         name, CLAMP(height - excess, 1, 255), name,
                          MAX(padding.left + border.left, padding.right + border.right),
                          name,
                          MAX(padding.top + border.top, padding.bottom + border.bottom));
@@ -368,9 +401,11 @@ static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
                          sample_color(a->entry, GTK_STATE_FLAG_NORMAL, field, TRUE));
   PangoFontDescription *description = pango_font_description_from_string(font);
   double size = pango_font_description_get_size(description) / (double)PANGO_SCALE;
+  /* An enlarged window needs the sizes that GTK has at 96 DPI. */
+  gboolean enlarged = platform_display_scale && platform_display_scale() != 1;
   if (!pango_font_description_get_size_is_absolute(description)) {
     double dpi = gdk_screen_get_resolution(gtk_widget_get_screen(a->window));
-    if (dpi <= 0) {
+    if (enlarged || dpi <= 0) {
       dpi = 96;
     }
     size *= dpi / 72;
@@ -419,9 +454,9 @@ static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
   color(out, "disabledText", foreground(a->button, GTK_STATE_FLAG_INSENSITIVE), window,
         1);
   g_string_append(out, "},\"metrics\":{");
-  metrics(out, "button", a->button);
+  metrics(out, "button", a->button, 0);
   g_string_append_c(out, ',');
-  metrics(out, "field", a->entry);
+  metrics(out, "field", a->entry, enlarged ? field_excess(a->entry, size) : 0);
   g_string_append(out, "}}}");
   ZxValue value = zx_utf8(r, out->str);
   g_string_free(out, TRUE);

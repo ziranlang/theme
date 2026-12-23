@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Text and field sizes fit a window that follows the display's scale, and GTK's ticks are sharp there.
 - Apps read the system theme only after it changes, instead of four times a second.
 - A changed system theme wakes a sleeping window on Linux and Android.
 
