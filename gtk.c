@@ -246,13 +246,13 @@ static int text_height(PangoContext *context) {
   return height;
 }
 
-/* How much taller the desktop's text scale makes a field than text of PIXELS does. */
-static int field_excess(GtkWidget *field, double pixels) {
+/* How much taller the desktop's text scale makes a control than text of PIXELS does. */
+static int text_excess(GtkWidget *control, double pixels) {
   int least = 0;
-  gtk_style_context_get(gtk_widget_get_style_context(field), GTK_STATE_FLAG_NORMAL,
+  gtk_style_context_get(gtk_widget_get_style_context(control), GTK_STATE_FLAG_NORMAL,
                         "min-height", &least, NULL);
-  int height = text_height(gtk_widget_get_pango_context(field));
-  PangoContext *context = gtk_widget_create_pango_context(field);
+  int height = text_height(gtk_widget_get_pango_context(control));
+  PangoContext *context = gtk_widget_create_pango_context(control);
   PangoFontDescription *font =
       pango_font_description_copy(pango_context_get_font_description(context));
   pango_font_description_set_absolute_size(font, pixels * PANGO_SCALE);
@@ -263,13 +263,22 @@ static int field_excess(GtkWidget *field, double pixels) {
   return MAX(height, least) - MAX(unscaled, least);
 }
 
-static void metrics(GString *out, const char *name, GtkWidget *widget, int excess) {
+/* LABEL is the text in WIDGET that some themes give a padding too, or NULL. */
+static void metrics(GString *out, const char *name, GtkWidget *widget, GtkWidget *label,
+                    int excess) {
   GtkStyleContext *context = gtk_widget_get_style_context(widget);
   GtkBorder padding, border;
   int height = 0;
   gtk_widget_get_preferred_height(widget, &height, NULL);
   gtk_style_context_get_padding(context, GTK_STATE_FLAG_NORMAL, &padding);
   gtk_style_context_get_border(context, GTK_STATE_FLAG_NORMAL, &border);
+  if (label) {
+    GtkBorder inner = edges(gtk_widget_get_style_context(label), GTK_STATE_FLAG_NORMAL);
+    padding.left += inner.left;
+    padding.right += inner.right;
+    padding.top += inner.top;
+    padding.bottom += inner.bottom;
+  }
   g_string_append_printf(out, "\"%sHeight\":%d,\"%sPaddingX\":%d,\"%sPaddingY\":%d",
                          name, CLAMP(height - excess, 1, 255), name,
                          MAX(padding.left + border.left, padding.right + border.right),
@@ -417,7 +426,8 @@ static ZxValue read_revision(ZxRuntime *r, Appearance *a) {
 /* The widgets whose styles are read. Their window is never shown. */
 static void create_widgets(Appearance *a) {
   a->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-  a->button = gtk_button_new();
+  /* Themes give a button with a text more room at its sides. */
+  a->button = gtk_button_new_with_label("M");
   a->entry = gtk_entry_new();
   a->toggle = gtk_switch_new();
   GtkWidget *scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, 1, 0.1);
@@ -586,9 +596,10 @@ static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
         named(a->entry, "placeholder_text_color", (GdkRGBA){0.5, 0.5, 0.5, 1}), field,
         1);
   g_string_append(out, "},\"metrics\":{");
-  metrics(out, "button", a->button, 0);
+  metrics(out, "button", a->button, gtk_bin_get_child(GTK_BIN(a->button)),
+          enlarged ? text_excess(a->button, size) : 0);
   g_string_append_c(out, ',');
-  metrics(out, "field", a->entry, enlarged ? field_excess(a->entry, size) : 0);
+  metrics(out, "field", a->entry, NULL, enlarged ? text_excess(a->entry, size) : 0);
   GtkRequisition toggle;
   gtk_widget_get_preferred_size(a->toggle, NULL, &toggle);
   g_string_append_printf(out, ",\"switchWidth\":%d,\"switchHeight\":%d",

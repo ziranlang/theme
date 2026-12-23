@@ -145,6 +145,33 @@ static void check_button(const char *theme, unsigned kind, const char *class,
   compare(own, mine, name, theme, 0);
 }
 
+/* An app makes a button as large as its text and the metrics that it's told. */
+static void check_button_size(const char *theme, const char *text, const char *class) {
+  GString *told = g_string_new(NULL);
+  metrics(told, "button", look.button, gtk_bin_get_child(GTK_BIN(look.button)), 0);
+  int least, side, end, text_width, width, height;
+  assert(sscanf(told->str,
+                "\"buttonHeight\":%d,\"buttonPaddingX\":%d,\"buttonPaddingY\":%d",
+                &least, &side, &end) == 3);
+  g_string_free(told, TRUE);
+  GtkWidget *window = gtk_offscreen_window_new();
+  GtkWidget *button = gtk_button_new_with_label(text);
+  if (class) {
+    gtk_style_context_add_class(gtk_widget_get_style_context(button), class);
+  }
+  gtk_container_add(GTK_CONTAINER(window), button);
+  gtk_widget_show_all(window);
+  gtk_widget_get_preferred_width(button, NULL, &width);
+  gtk_widget_get_preferred_height(button, NULL, &height);
+  GtkLabel *label = GTK_LABEL(gtk_bin_get_child(GTK_BIN(button)));
+  pango_layout_get_pixel_size(gtk_label_get_layout(label), &text_width, NULL);
+  int fault = width != text_width + 2 * side || height != least;
+  faults += fault;
+  printf("%s%s \"%s\": %d by %d in GTK, %d by %d in an app\n", fault ? "FAULT " : "",
+         theme, text, width, height, text_width + 2 * side, least);
+  gtk_widget_destroy(window);
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2 && gtk_init_check(NULL, NULL));
   setvbuf(stdout, NULL, _IOLBF, 0);
@@ -159,6 +186,9 @@ int main(int argc, char **argv) {
                  enabled);
   }
   check_progress(argv[1]);
+  check_button_size(argv[1], "Button", NULL);
+  check_button_size(argv[1], "Suggested", GTK_STYLE_CLASS_SUGGESTED_ACTION);
+  check_button_size(argv[1], "Flat text", GTK_STYLE_CLASS_FLAT);
   dispose_widgets(&look);
   assert(!faults);
   puts("PASS controls look like GTK's own");
