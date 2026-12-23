@@ -31,23 +31,25 @@ whether it does. An app with `systemTheme()` from `ziran/mui` sleeps until its `
 icons in the accent color: GTK's link color, the browser's `LinkText`, the
 Windows accent (or its hot-track color) and Android's accent. The reader moves
 its lightness, keeping the hue, until it reaches 4.5:1 on the window, surfaces
-and fields. `accentInk` is the only optional field in a reply. Absent: the host
-predates this role, and the reader starts from `accent`. Any other missing or wrong
-field is a `protocol` error.
+and fields. A reply without it comes from a host that predates this role, and the
+reader then starts from `accent`. `placeholder`, `switchWidth` and `switchHeight`
+come only from GTK. Any other missing field, and any wrong one, is a `protocol` error.
 
 * Linux uses GTK 3 settings and computed widget styles. It follows the configured
   GTK theme, named colors and font, XSettings changes, disabled animations and
   high contrast theme names. GNOME's explicit color-scheme preference is honored
   unless `GTK_THEME` supplies an explicit toolkit override. Hidden style probes
   never create a visible GTK window. Toolkit transparency is composited against
-  its actual background. GTK paints buttons, entries, dropdowns, checkboxes and
-  radio indicators using the active toolkit styles. The shared controls expose
-  GTK focus, disabled, hover and pressed states, with suggested and flat button
-  variants. GTK initialization does not change numeric locale.
+  its actual background. GTK paints buttons, entries, dropdowns, checkboxes,
+  radio indicators, switches, sliders and progress bars using the active toolkit
+  styles. The shared controls expose GTK focus, disabled, hover and pressed states,
+  with suggested, destructive and flat button variants. GTK initialization does not
+  change numeric locale.
   Indicator marks are painted over the toolkit's background and frame so empty
   checkboxes and radio outlines remain visible. `python3 tests/check-indicators.py`
   checks offscreen Cairo pixels in light/dark GTK styles without input injection
-  or window capture.
+  or window capture, and compares switches, sliders, progress bars and buttons with
+  GTK's own widgets.
 * Android reads the system Material attributes, font scale, high-text-contrast
   and animator-scale settings. Android 14 and above use the Material 3 system
   primary, surface and container color pairs. Android 12 and 13 use the system

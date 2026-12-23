@@ -49,8 +49,9 @@ int main(void) {
   assert(gtk_init_check(NULL, NULL));
   GtkWidget *check_widget = gtk_check_button_new();
   GtkWidget *radio_widget = gtk_radio_button_new(NULL);
-  GtkStyleContext *contexts[] = {indicator(check_widget, "check"),
-                                 indicator(radio_widget, "radio")};
+  GtkStyleContext *contexts[] = {
+      part(gtk_widget_get_style_context(check_widget), "check"),
+      part(gtk_widget_get_style_context(radio_widget), "radio")};
   int kinds[] = {AppNativeCheck, AppNativeRadio};
   for (int i = 0; i < 2; i++) {
     check(contexts[i], kinds[i], CSS_ENABLED);

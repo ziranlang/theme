@@ -20,6 +20,8 @@ export interface SystemColors {
   selection: string;
   selectionText: string;
   disabledText: string;
+  /** The text of an empty field that says what belongs there. Only from GTK. */
+  placeholder?: string;
 }
 
 export interface ControlMetrics {
@@ -29,6 +31,9 @@ export interface ControlMetrics {
   fieldHeight: number;
   fieldPaddingX: number;
   fieldPaddingY: number;
+  /** The size of a switch that the desktop's theme draws. Only from GTK. */
+  switchWidth?: number;
+  switchHeight?: number;
 }
 
 export interface SystemTheme {

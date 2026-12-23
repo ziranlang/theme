@@ -195,6 +195,18 @@ zx_value parse_system_theme(zx_value reply) {
       return result(zxv_undefined(), "protocol");
     }
   }
+  /* What only a desktop that draws these controls itself tells. */
+  zx_value placeholder = property(colors, "placeholder");
+  if (!zxv_equal(placeholder, zxv_undefined()) && !color(placeholder)) {
+    return result(zxv_undefined(), "protocol");
+  }
+  const char *switch_names[] = {"switchWidth", "switchHeight"};
+  for (size_t i = 0; i < 2; i++) {
+    zx_value size = property(metrics, switch_names[i]);
+    if (!zxv_equal(size, zxv_undefined()) && !range(size, 1, 255)) {
+      return result(zxv_undefined(), "protocol");
+    }
+  }
   zxv_set(colors, zxv_string("accentInk"), readable_ink(colors));
   return result(theme, NULL);
 }

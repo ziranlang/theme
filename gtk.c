@@ -17,8 +17,10 @@ __attribute__((weak)) void x11_appearance_changed(void);
 __attribute__((weak)) double platform_display_scale(void);
 
 typedef struct {
-  GtkWidget *window, *button, *entry;
-  GtkStyleContext *check, *radio;
+  GtkWidget *window, *button, *entry, *toggle;
+  GtkStyleContext *check, *radio, *knob;
+  /* The slider's and the progress bar's track, what fills it, and the slider's knob. */
+  GtkStyleContext *range[3], *progress[2];
   GSettings *interface;
   GtkSettings *settings;
   gboolean override, saved_dark;
@@ -28,13 +30,13 @@ typedef struct {
   gboolean woken;
 } Appearance;
 
-static GtkStyleContext *indicator(GtkWidget *widget, const char *name) {
-  GtkStyleContext *parent = gtk_widget_get_style_context(widget);
+/* The style of the element NAME inside the one that PARENT styles. */
+static GtkStyleContext *part(GtkStyleContext *parent, const char *name) {
   GtkWidgetPath *path = gtk_widget_path_copy(gtk_style_context_get_path(parent));
   int index = gtk_widget_path_append_type(path, G_TYPE_NONE);
   gtk_widget_path_iter_set_object_name(path, index, name);
   GtkStyleContext *context = gtk_style_context_new();
-  gtk_style_context_set_screen(context, gtk_widget_get_screen(widget));
+  gtk_style_context_set_screen(context, gtk_style_context_get_screen(parent));
   gtk_style_context_set_parent(context, parent);
   gtk_style_context_set_path(context, path);
   gtk_widget_path_unref(path);
@@ -77,6 +79,94 @@ static void paint_indicator(GtkStyleContext *context, cairo_t *cr, int kind, int
   }
 }
 
+/* A part and all around it are in the state FLAGS. Parts are only drawn from here, so
+ * nothing is saved: a saved style no longer counts as the child of what is around it.
+ */
+static void part_state(GtkStyleContext *context, GtkStateFlags flags) {
+  GtkWidgetPath *path = gtk_widget_path_copy(gtk_style_context_get_path(context));
+  for (int i = 0; i < gtk_widget_path_length(path); i++) {
+    gtk_widget_path_iter_set_state(path, i, flags);
+  }
+  gtk_style_context_set_path(context, path);
+  gtk_widget_path_unref(path);
+  gtk_style_context_set_state(context, flags);
+}
+
+static GtkBorder edges(GtkStyleContext *context, GtkStateFlags flags) {
+  GtkBorder border, padding;
+  gtk_style_context_get_border(context, flags, &border);
+  gtk_style_context_get_padding(context, flags, &padding);
+  return (GtkBorder){border.left + padding.left, border.right + padding.right,
+                     border.top + padding.top, border.bottom + padding.bottom};
+}
+
+static void paint_box(GtkStyleContext *context, cairo_t *cr, double x, double y,
+                      double w, double h) {
+  if (w > 0 && h > 0) {
+    gtk_render_background(context, cr, x, y, w, h);
+    gtk_render_frame(context, cr, x, y, w, h);
+  }
+}
+
+/* The size of a slider's knob, or the thickness of a track or of what fills it. */
+static int thickness(GtkStyleContext *context, GtkStateFlags flags) {
+  int least = 0;
+  gtk_style_context_get(context, flags, "min-height", &least, NULL);
+  GtkBorder edge = edges(context, flags);
+  return least + edge.top + edge.bottom;
+}
+
+/* The track of a slider or a progress bar in the middle of its box or, with FILL, what
+ * fills it. Both are as thick as the theme makes them. A slider's track holds the KNOB,
+ * whose negative margin leaves little of its size. */
+static void paint_track(GtkStyleContext *track, GtkStyleContext *inner,
+                        GtkStyleContext *knob, int fill, GtkStateFlags flags,
+                        cairo_t *cr, int width, int height) {
+  GtkBorder edge, margin;
+  part_state(track, flags);
+  edge = edges(track, flags);
+  int h = thickness(track, flags);
+  if (knob) {
+    part_state(knob, flags);
+    gtk_style_context_get_margin(knob, flags, &margin);
+    h = MAX(h, thickness(knob, flags) + margin.top + margin.bottom + edge.top +
+                   edge.bottom);
+  }
+  if (fill) {
+    part_state(inner, flags);
+    gtk_style_context_get_margin(inner, flags, &margin);
+    int left = edge.left + margin.left;
+    h = MIN(MAX(thickness(inner, flags),
+                h - edge.top - edge.bottom - margin.top - margin.bottom),
+            height);
+    paint_box(inner, cr, left, (height - h) / 2, width - left, h);
+  } else {
+    h = MIN(h, height);
+    paint_box(track, cr, 0, (height - h) / 2, width, h);
+  }
+}
+
+/* The knob of a slider, in the middle of a box with room for its shadow. */
+static void paint_range_knob(GtkStyleContext *context, GtkStateFlags flags, cairo_t *cr,
+                             int width, int height) {
+  part_state(context, flags);
+  int size = MIN(thickness(context, flags), MIN(width, height));
+  paint_box(context, cr, (width - size) / 2, (height - size) / 2, size, size);
+}
+
+/* As GtkSwitch does it: the knob takes half of the space inside, less its margin. */
+static void paint_switch_knob(const Appearance *a, GtkStateFlags flags, cairo_t *cr,
+                              int width, int height) {
+  GtkBorder edge = edges(gtk_widget_get_style_context(a->toggle), flags), margin;
+  int inside = width - edge.left - edge.right, half = inside / 2;
+  int left = edge.left + (flags & GTK_STATE_FLAG_CHECKED ? inside - half : 0);
+  part_state(a->knob, flags);
+  gtk_style_context_get_margin(a->knob, flags, &margin);
+  paint_box(a->knob, cr, left + margin.left, edge.top + margin.top,
+            half - margin.left - margin.right,
+            height - edge.top - edge.bottom - margin.top - margin.bottom);
+}
+
 static int draw_control(void *state, cairo_t *cr, int width, int height,
                         AppAppearance control, unsigned long *foreground_color) {
   Appearance *a = state;
@@ -84,8 +174,24 @@ static int draw_control(void *state, cairo_t *cr, int width, int height,
     return 0;
   }
   AppClip box = {0, 0, width, height};
-  GtkStyleContext *context = gtk_widget_get_style_context(
-      control.kind == AppNativeEntry ? a->entry : a->button);
+  GtkStateFlags flags = control_flags(control.state);
+  if (control.kind >= AppNativeRangeTrack) {
+    if (control.kind == AppNativeRangeKnob) {
+      paint_range_knob(a->range[2], flags, cr, width, height);
+    } else {
+      GtkStyleContext **parts =
+          control.kind < AppNativeProgressTrack ? a->range : a->progress;
+      int fill =
+          control.kind == AppNativeRangeFill || control.kind == AppNativeProgressFill;
+      paint_track(parts[0], parts[1], parts == a->range ? a->range[2] : NULL, fill,
+                  flags, cr, width, height);
+    }
+    return cairo_status(cr) == CAIRO_STATUS_SUCCESS;
+  }
+  GtkStyleContext *context =
+      gtk_widget_get_style_context(control.kind == AppNativeEntry    ? a->entry
+                                   : control.kind == AppNativeSwitch ? a->toggle
+                                                                     : a->button);
   if (control.kind == AppNativeCheck) {
     context = a->check;
   } else if (control.kind == AppNativeRadio) {
@@ -95,13 +201,14 @@ static int draw_control(void *state, cairo_t *cr, int width, int height,
   double across = 1, down = 0;
   cairo_user_to_device_distance(cr, &across, &down);
   gtk_style_context_set_scale(context, MAX(1, (int)lround(across)));
-  GtkStateFlags flags = control_flags(control.state);
   gtk_style_context_save(context);
   gtk_style_context_set_state(context, flags);
   if (control.kind == AppNativePrimaryButton) {
     gtk_style_context_add_class(context, GTK_STYLE_CLASS_SUGGESTED_ACTION);
   } else if (control.kind == AppNativeFlatButton) {
     gtk_style_context_add_class(context, GTK_STYLE_CLASS_FLAT);
+  } else if (control.kind == AppNativeDangerButton) {
+    gtk_style_context_add_class(context, GTK_STYLE_CLASS_DESTRUCTIVE_ACTION);
   }
   if (control.kind == AppNativeCheck || control.kind == AppNativeRadio) {
     paint_indicator(context, cr, control.kind, box.w, box.h);
@@ -110,6 +217,8 @@ static int draw_control(void *state, cairo_t *cr, int width, int height,
     gtk_render_frame(context, cr, 0, 0, box.w, box.h);
     if (control.kind == AppNativeSelect) {
       gtk_render_arrow(context, cr, G_PI, box.w - 20, (box.h - 10) / 2.0, 10);
+    } else if (control.kind == AppNativeSwitch) {
+      paint_switch_knob(a, flags, cr, box.w, box.h);
     }
   }
   if (control.state & CSS_FOCUS_VISIBLE) {
@@ -305,6 +414,38 @@ static ZxValue read_revision(ZxRuntime *r, Appearance *a) {
   return zx_utf8(r, text);
 }
 
+/* The widgets whose styles are read. Their window is never shown. */
+static void create_widgets(Appearance *a) {
+  a->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+  a->button = gtk_button_new();
+  a->entry = gtk_entry_new();
+  a->toggle = gtk_switch_new();
+  GtkWidget *scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, 1, 0.1);
+  GtkWidget *bar = gtk_progress_bar_new();
+  GtkWidget *check = gtk_check_button_new();
+  GtkWidget *radio = gtk_radio_button_new(NULL);
+  GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+  gtk_container_add(GTK_CONTAINER(a->window), box);
+  gtk_container_add(GTK_CONTAINER(box), a->button);
+  gtk_container_add(GTK_CONTAINER(box), a->entry);
+  gtk_container_add(GTK_CONTAINER(box), check);
+  gtk_container_add(GTK_CONTAINER(box), radio);
+  gtk_container_add(GTK_CONTAINER(box), a->toggle);
+  gtk_container_add(GTK_CONTAINER(box), scale);
+  gtk_container_add(GTK_CONTAINER(box), bar);
+  gtk_widget_show_all(box);
+  a->check = part(gtk_widget_get_style_context(check), "check");
+  a->radio = part(gtk_widget_get_style_context(radio), "radio");
+  a->knob = part(gtk_widget_get_style_context(a->toggle), "slider");
+  GtkStyleContext *contents = part(gtk_widget_get_style_context(scale), "contents");
+  a->range[0] = part(contents, "trough");
+  a->range[1] = part(a->range[0], "highlight");
+  a->range[2] = part(a->range[0], "slider");
+  g_object_unref(contents);
+  a->progress[0] = part(gtk_widget_get_style_context(bar), "trough");
+  a->progress[1] = part(a->progress[0], "progress");
+}
+
 static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
   if (!a->window) {
     gtk_disable_setlocale();
@@ -317,20 +458,7 @@ static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
     g_signal_connect(a->settings, "notify::gtk-application-prefer-dark-theme",
                      G_CALLBACK(settings_changed), a);
     g_signal_connect(a->settings, "notify", G_CALLBACK(appearance_changed), a);
-    a->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    a->button = gtk_button_new();
-    a->entry = gtk_entry_new();
-    GtkWidget *check = gtk_check_button_new();
-    GtkWidget *radio = gtk_radio_button_new(NULL);
-    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_container_add(GTK_CONTAINER(a->window), box);
-    gtk_container_add(GTK_CONTAINER(box), a->button);
-    gtk_container_add(GTK_CONTAINER(box), a->entry);
-    gtk_container_add(GTK_CONTAINER(box), check);
-    gtk_container_add(GTK_CONTAINER(box), radio);
-    gtk_widget_show_all(box);
-    a->check = indicator(check, "check");
-    a->radio = indicator(radio, "radio");
+    create_widgets(a);
     GSettingsSchemaSource *source = g_settings_schema_source_get_default();
     GSettingsSchema *schema = source ? g_settings_schema_source_lookup(
                                            source, "org.gnome.desktop.interface", TRUE)
@@ -453,10 +581,18 @@ static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
   color(out, "selectionText", selected_text, selected, 1);
   color(out, "disabledText", foreground(a->button, GTK_STATE_FLAG_INSENSITIVE), window,
         1);
+  /* The gray that GtkEntry itself takes where a theme names none. */
+  color(out, "placeholder",
+        named(a->entry, "placeholder_text_color", (GdkRGBA){0.5, 0.5, 0.5, 1}), field,
+        1);
   g_string_append(out, "},\"metrics\":{");
   metrics(out, "button", a->button, 0);
   g_string_append_c(out, ',');
   metrics(out, "field", a->entry, enlarged ? field_excess(a->entry, size) : 0);
+  GtkRequisition toggle;
+  gtk_widget_get_preferred_size(a->toggle, NULL, &toggle);
+  g_string_append_printf(out, ",\"switchWidth\":%d,\"switchHeight\":%d",
+                         CLAMP(toggle.width, 1, 255), CLAMP(toggle.height, 1, 255));
   g_string_append(out, "}}}");
   ZxValue value = zx_utf8(r, out->str);
   g_string_free(out, TRUE);
@@ -478,6 +614,20 @@ static ZxValue call(ZxRuntime *r, void *state, ZxValue request) {
                     : zx_utf8(r, "{\"state\":\"error\",\"error\":\"protocol\"}");
 }
 
+static void dispose_widgets(Appearance *a) {
+  g_clear_object(&a->check);
+  g_clear_object(&a->radio);
+  g_clear_object(&a->knob);
+  for (int i = 0; i < 3; i++) {
+    g_clear_object(&a->range[i]);
+  }
+  g_clear_object(&a->progress[0]);
+  g_clear_object(&a->progress[1]);
+  if (a->window) {
+    gtk_widget_destroy(a->window);
+  }
+}
+
 static void dispose(void *state) {
   Appearance *a = state;
   if (x11_appearance_host) {
@@ -486,11 +636,7 @@ static void dispose(void *state) {
   if (a->settings) {
     g_signal_handlers_disconnect_by_data(a->settings, a);
   }
-  g_clear_object(&a->check);
-  g_clear_object(&a->radio);
-  if (a->window) {
-    gtk_widget_destroy(a->window);
-  }
+  dispose_widgets(a);
   if (a->interface) {
     g_signal_handlers_disconnect_by_data(a->interface, a);
   }
