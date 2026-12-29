@@ -702,16 +702,80 @@ static ZxValue read_theme(ZxRuntime *r, Appearance *a) {
   return value;
 }
 
+/* Xfce keeps this font in its own settings daemon, other desktops in GSettings. */
+static char *monospace_name(void) {
+  char *name = NULL;
+  GDBusConnection *bus = g_getenv("DBUS_SESSION_BUS_ADDRESS")
+                             ? g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL)
+                             : NULL;
+  if (bus) {
+    GVariant *reply = g_dbus_connection_call_sync(
+        bus, "org.xfce.Xfconf", "/org/xfce/Xfconf", "org.xfce.Xfconf", "GetProperty",
+        g_variant_new("(ss)", "xsettings", "/Gtk/MonospaceFontName"),
+        G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NO_AUTO_START, 500, NULL, NULL);
+    if (reply) {
+      GVariant *value = NULL;
+      g_variant_get(reply, "(v)", &value);
+      if (g_variant_is_of_type(value, G_VARIANT_TYPE_STRING)) {
+        name = g_variant_dup_string(value, NULL);
+      }
+      g_variant_unref(value);
+      g_variant_unref(reply);
+    }
+    g_object_unref(bus);
+  }
+  if (!name || !*name) {
+    g_clear_pointer(&name, g_free);
+    GSettingsSchemaSource *source = g_settings_schema_source_get_default();
+    GSettingsSchema *schema = source ? g_settings_schema_source_lookup(
+                                           source, "org.gnome.desktop.interface", TRUE)
+                                     : NULL;
+    if (schema && g_settings_schema_has_key(schema, "monospace-font-name")) {
+      GSettings *settings = g_settings_new_full(schema, NULL, NULL);
+      name = g_settings_get_string(settings, "monospace-font-name");
+      g_object_unref(settings);
+    }
+    g_clear_pointer(&schema, g_settings_schema_unref);
+  }
+  return name;
+}
+
+/* The size is in pixels at 96 DPI, for a window that enlarges its own layout. */
+static ZxValue read_monospace(ZxRuntime *r) {
+  char *name = monospace_name();
+  PangoFontDescription *font =
+      name && *name ? pango_font_description_from_string(name) : NULL;
+  GString *out = g_string_new(NULL);
+  const char *family = font ? pango_font_description_get_family(font) : NULL;
+  if (family) {
+    double size = pango_font_description_get_size(font) / (double)PANGO_SCALE;
+    char number[G_ASCII_DTOSTR_BUF_SIZE];
+    g_ascii_dtostr(number, sizeof number,
+                   pango_font_description_get_size_is_absolute(font) ? size
+                                                                     : size * 96 / 72);
+    g_string_append(out, "{\"family\":");
+    quote(out, family);
+    g_string_append_printf(out, ",\"size\":%s}", number);
+  }
+  ZxValue value = zx_utf8(r, out->str);
+  g_string_free(out, TRUE);
+  g_clear_pointer(&font, pango_font_description_free);
+  g_free(name);
+  return value;
+}
+
 static ZxValue call(ZxRuntime *r, void *state, ZxValue request) {
   char *text = zx_to_utf8(r, request);
   gboolean read = text && !strcmp(text, "{\"op\":\"read\"}");
   gboolean revision = text && !strcmp(text, "{\"op\":\"revision\"}");
   gboolean wakes = text && !strcmp(text, "{\"op\":\"wakes\"}");
+  gboolean monospace = text && !strcmp(text, "{\"op\":\"monospace\"}");
   g_free(text);
-  return read       ? read_theme(r, state)
-         : revision ? read_revision(r, state)
-         : wakes    ? read_wakes(r, state)
-                    : zx_utf8(r, "{\"state\":\"error\",\"error\":\"protocol\"}");
+  return read        ? read_theme(r, state)
+         : monospace ? read_monospace(r)
+         : revision  ? read_revision(r, state)
+         : wakes     ? read_wakes(r, state)
+                     : zx_utf8(r, "{\"state\":\"error\",\"error\":\"protocol\"}");
 }
 
 static void dispose_widgets(Look *a) {

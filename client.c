@@ -249,6 +249,19 @@ zx_value read_system_theme(zx_value provider, zx_value previous) {
   return property(previous, "result");
 }
 
+/* The desktop's font for terminals and code. Other hosts answer something else. */
+zx_value system_monospace_font(zx_value provider) {
+  zx_value reply = zxv_call1(provider, zxv_string("{\"op\":\"monospace\"}"));
+  if (!zxv_is_string(reply) || zxv_length(reply) > 1024) {
+    return zxv_undefined();
+  }
+  zx_value font = property(zxv_json_parse_safe(reply), "value");
+  return object(font) && text(property(font, "family")) &&
+                 range(property(font, "size"), 0, 255)
+             ? font
+             : zxv_undefined();
+}
+
 /* Whether a change of the system theme wakes the window. */
 zx_value system_theme_wakes(zx_value provider) {
   return zxv_boolean(

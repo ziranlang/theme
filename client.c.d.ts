@@ -5,6 +5,10 @@ export function read_system_theme(
   previous: object
 ): unknown;
 
+export function system_monospace_font(
+  provider: (request: string) => string | undefined
+): unknown;
+
 export function system_theme_wakes(
   provider: (request: string) => string | undefined
 ): unknown;

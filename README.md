@@ -35,6 +35,10 @@ and fields. A reply without it comes from a host that predates this role, and th
 reader then starts from `accent`. `placeholder`, `switchWidth` and `switchHeight`
 come only from GTK. Any other missing field, and any wrong one, is a `protocol` error.
 
+`systemMonospaceFont()` reads the font that a Linux desktop chose for terminals and
+code: the one in Xfce's settings, or else GNOME's. It is not part of the theme, so
+call it when needed. Other hosts return `undefined`.
+
 * Linux uses GTK 3 settings and computed widget styles. It follows the configured
   GTK theme, named colors and font, XSettings changes, disabled animations and
   high contrast theme names. GNOME's explicit color-scheme preference is honored
